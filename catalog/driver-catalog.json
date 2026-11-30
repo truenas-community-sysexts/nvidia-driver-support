@@ -6,7 +6,7 @@
     "620.73.04",
     "615.78.08",
     "610.57.04",
-    "595.112.07",
+    "595.112.13",
     "590.48.01"
   ],
   "branches": {
@@ -17,7 +17,7 @@
       "note": "Newest open-module driver in open_latest (Turing and newer)."
     },
     "legacy-580": {
-      "version": "580.196.07",
+      "version": "580.196.11",
       "kmod": "proprietary",
       "chips": [
         "GM",
