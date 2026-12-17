@@ -94,9 +94,13 @@ Create the backup once before your first install:
 curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-driver-support/main/scripts/recover-stock-nvidia.sh | sudo bash
 ```
 
-This extracts the stock `nvidia.raw` from the official TrueNAS `.update` into
-`/mnt/<pool>/.config/nvidia-gpu/nvidia-original.raw`. Or `--skip-backup-check` to proceed
-without one (you won't be able to revert to stock cleanly).
+This saves the stock `nvidia.raw` of the running TrueNAS version as
+`/mnt/<pool>/.config/nvidia-gpu/nvidia-original.raw`. It copies it from the `usr@pristine`
+snapshot TrueNAS takes of each boot environment right after an install or update, so there is
+normally no download. Without that snapshot it uses a `.update` an earlier on-host build
+cached, if it still matches its recorded checksum, and otherwise downloads the official
+`.update` (about 2 GB). `--download` skips straight to the download. Or `--skip-backup-check`
+to proceed without a backup (you won't be able to revert to stock cleanly).
 
 ## `nvidia-original.raw is stale`
 
@@ -105,9 +109,9 @@ update that changed the kernel, its kernel modules are for the old kernel, so re
 would put a driver on the system that cannot load. The installer and the uninstaller refuse a
 stale backup, `recover-stock-nvidia.sh` never writes one, and `--check` warns about it.
 
-Refresh it. Run without flags, `recover-stock-nvidia.sh` fetches the stock driver of the
-running TrueNAS version (from `/etc/version`) and overwrites the stale backup (downloads about
-2 GB):
+Refresh it. Run without flags, `recover-stock-nvidia.sh` takes the stock driver of the
+running TrueNAS version (from `/etc/version`), from the same sources as above, and overwrites
+the stale backup:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-driver-support/main/scripts/recover-stock-nvidia.sh | sudo bash

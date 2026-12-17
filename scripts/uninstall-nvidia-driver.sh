@@ -117,8 +117,9 @@ if [ -z "$ORIGINAL" ] && ! $SKIP_BACKUP_CHECK; then
     cat >&2 <<EOF
 ERROR: nvidia-original.raw backup not found in /mnt/*/.config/nvidia-gpu/.
        Refusing to revert the driver without a stock copy on hand.
-       Run scripts/recover-stock-nvidia.sh first (downloads + extracts
-       stock nvidia.raw from the official TrueNAS .update). Or pass
+       Run scripts/recover-stock-nvidia.sh first. It copies the stock
+       nvidia.raw from this boot environment's pristine snapshot, with no
+       download, and falls back to the official TrueNAS .update. Or pass
        --skip-backup-check if you accept the risk.
 EOF
     exit 1
@@ -138,8 +139,9 @@ ERROR: ${ORIGINAL} is stale.
        It has kernel modules for: ${BACKUP_PROBLEM#stale:}
        This system runs kernel:   $(uname -r)
        Refusing to restore it: that stock driver cannot load on this
-       kernel. Refresh the backup (downloads about 2 GB and overwrites
-       the stale one), then re-run the uninstall:
+       kernel. Refresh the backup (it usually copies the stock driver from
+       this boot environment's pristine snapshot, with no download, and
+       overwrites the stale one), then re-run the uninstall:
          curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-driver-support/main/scripts/recover-stock-nvidia.sh | sudo bash
        Or pass --skip-backup-check to uninstall without restoring stock
        (the custom nvidia.raw then stays live until the next TrueNAS update).
