@@ -90,18 +90,14 @@ live_fits_custom_does_not() {
 }
 
 log_rebuild_hint() {
-    local d
     log "ERROR: TrueNAS was likely updated to a new kernel. Rebuild nvidia.raw against $(uname -r):"
     log "ERROR:   curl -fsSL https://raw.githubusercontent.com/${REPO}/main/get.sh | sudo bash -s -- --rebuild"
     log "ERROR:   (the one-liner detects the new TrueNAS version and rebuilds the driver sysext on this host)"
     # Faster path if the build helpers are already staged from a prior install.
-    for d in /mnt/*/.config/nvidia-gpu/scripts; do
-        if [ -x "${d}/build-on-host.sh" ]; then
-            log "ERROR: Or rebuild directly (skip the install-script round-trip):"
-            log "ERROR:   sudo ${d}/build-on-host.sh --help"
-            break
-        fi
-    done
+    if [ -n "${PERSIST_DIR:-}" ] && [ -x "${PERSIST_DIR}/scripts/build-on-host.sh" ]; then
+        log "ERROR: Or rebuild directly (skip the install-script round-trip):"
+        log "ERROR:   sudo ${PERSIST_DIR}/scripts/build-on-host.sh --help"
+    fi
 }
 
 # True when the image ($1) has modules for the running kernel.
@@ -189,11 +185,39 @@ EOF
 
 log "Starting (boot: $(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown))"
 
-# Find persistent custom nvidia.raw
-PERSIST_NVIDIA=""
-for f in /mnt/*/.config/nvidia-gpu/nvidia.raw; do
-    [ -f "$f" ] && PERSIST_NVIDIA="$f" && break
-done
+# The installer registers this script from the persist dir it installed to
+# ($1), so that directory holds the custom nvidia.raw. Another pool can hold
+# an older one from an earlier install; restoring that would undo the newer
+# install after every update. The /mnt glob is only for a copy run from
+# outside a persist dir. Sets PERSIST_DIR, PERSIST_NVIDIA (empty when there
+# is none) and IGNORED (every other pool's nvidia.raw).
+select_persist_nvidia() {
+    local self_dir="$1" f
+    PERSIST_DIR=""
+    PERSIST_NVIDIA=""
+    IGNORED=()
+    if [[ "$self_dir" =~ ^/mnt/[^/]+/\.config/nvidia-gpu$ ]]; then
+        PERSIST_DIR="$self_dir"
+        [ -f "${PERSIST_DIR}/nvidia.raw" ] && PERSIST_NVIDIA="${PERSIST_DIR}/nvidia.raw"
+    else
+        for f in /mnt/*/.config/nvidia-gpu/nvidia.raw; do
+            [ -f "$f" ] && PERSIST_NVIDIA="$f" && PERSIST_DIR="${f%/nvidia.raw}" && break
+        done
+    fi
+    for f in /mnt/*/.config/nvidia-gpu/nvidia.raw; do
+        [ -f "$f" ] && [ "$f" != "$PERSIST_NVIDIA" ] && IGNORED+=("$f")
+    done
+    return 0
+}
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+select_persist_nvidia "$SELF_DIR"
+if [ "$PERSIST_DIR" != "$SELF_DIR" ]; then
+    log "Not run from /mnt/<pool>/.config/nvidia-gpu (${SELF_DIR:-unknown}); used the first pool with a custom nvidia.raw"
+fi
+if [ "${#IGNORED[@]}" -gt 0 ]; then
+    log "WARN: ignoring custom nvidia.raw on other pools (delete the ones you no longer use): ${IGNORED[*]}"
+fi
 
 if [ -n "$PERSIST_NVIDIA" ]; then
     hold_docker_for_preinit
@@ -202,7 +226,7 @@ fi
 # ── Phase 1: restore-from-backup if live differs from persistent ─────────
 KEPT_LIVE=false
 if [ -z "$PERSIST_NVIDIA" ]; then
-    log "No persistent custom nvidia.raw found; nothing to restore"
+    log "No persistent custom nvidia.raw found${PERSIST_DIR:+ in ${PERSIST_DIR}}; nothing to restore"
 else
     log "Persistent custom: $PERSIST_NVIDIA"
     PERSIST_SHA=$(sha256sum "$PERSIST_NVIDIA" 2>/dev/null | awk '{print $1}')
