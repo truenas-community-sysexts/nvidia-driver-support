@@ -159,9 +159,8 @@ build_update_filename() {
 # download.truenas.com under the train codename ($2). A 26-or-later BETA/RC is
 # on update-public.sys.truenas.net in a directory named for its major version
 # and stage: TrueNAS-26-BETA/ for 26.0.0-BETA.3, TrueNAS-27-RC/ for
-# 27.0.0-RC.1 (TrueNAS 26 was renamed 27 at RC.1). A 26-or-later release with
-# no BETA/RC suffix has no known location yet, so this fails and the caller
-# asks for --update-file.
+# 27.0.0-RC.1 (TrueNAS 26 was renamed 27 at RC.1). A 26-or-later release
+# with no BETA/RC suffix is in the major's own directory: TrueNAS-27/ for 27.0.1.
 build_update_url() {
     local version="$1" codename="$2" major stage fname
     fname="$(build_update_filename "$version")"
@@ -169,11 +168,11 @@ build_update_url() {
     case "$major" in ''|*[!0-9]*) return 1 ;; esac
     if [ "$major" -ge 26 ]; then
         case "$version" in
-            *-BETA.*) stage=BETA ;;
-            *-RC.*)   stage=RC ;;
-            *)        return 1 ;;
+            *-BETA.*) stage=-BETA ;;
+            *-RC.*)   stage=-RC ;;
+            *)        stage= ;;
         esac
-        printf 'https://update-public.sys.truenas.net/TrueNAS-%s-%s/%s\n' \
+        printf 'https://update-public.sys.truenas.net/TrueNAS-%s%s/%s\n' \
             "$major" "$stage" "$fname"
         return 0
     fi

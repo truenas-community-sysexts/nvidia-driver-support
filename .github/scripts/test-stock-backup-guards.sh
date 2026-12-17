@@ -125,8 +125,12 @@ expect "a 27 RC is in TrueNAS-27-RC" \
 expect "a later major's beta is in its own channel" \
     "https://update-public.sys.truenas.net/TrueNAS-28-BETA/TrueNAS-28.0.0-BETA.1.update" \
     "$(build_update_url 28.0.0-BETA.1 '')"
-expect "a 27 release with no BETA/RC suffix has no known URL" \
-    "fail" "$(build_update_url 27.0.0 '' || echo fail)"
+expect "27.0.0 is in TrueNAS-27" \
+    "https://update-public.sys.truenas.net/TrueNAS-27/TrueNAS-27.0.0.update" \
+    "$(build_update_url 27.0.0 '')"
+expect "27.0.1 is in TrueNAS-27" \
+    "https://update-public.sys.truenas.net/TrueNAS-27/TrueNAS-27.0.1.update" \
+    "$(build_update_url 27.0.1 '')"
 expect "an unparseable version has no URL" \
     "fail" "$(build_update_url garbage Goldeye || echo fail)"
 expect "file name drops SCALE from 26 on" \
