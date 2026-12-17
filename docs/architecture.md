@@ -114,7 +114,7 @@ versions — a kernel bump just triggers an on-host rebuild. (This is why the ol
 `v<truenas>-nvidia<driver>-rN` scheme, inherited from the Blackwell-only MIG repo, didn't fit.)
 
 - [`release.yml`](../.github/workflows/release.yml): runs the full `build-sysext.yml` smoke
-  matrix, then generates notes from the catalog (so the "supported" list can't drift), tags
+  matrix against every train's `smoke` version, then generates notes from the catalog (so the "supported" list can't drift), tags
   `v<N>`, attaches the scripts + catalog, and publishes a **pre-release**. It then opens one
   hardware-test issue per TrueNAS train listed in `.github/tracked-versions.json` (`trains`):
   label `hardware-test` for a stable train, `preview-hardware-test` for a preview one, with
@@ -135,7 +135,11 @@ versions — a kernel bump just triggers an on-host rebuild. (This is why the ol
   the catalog, and the tooling is version-agnostic.)
 
 Build validation lives entirely in the smoke (`build-sysext.yml`) on PRs that touch the build
-path, plus the user's on-host build — never in the release path.
+path, plus the user's on-host build — never in the release path. The smoke builds each driver
+variant against one TrueNAS release per train (`trains[].smoke` in
+`.github/tracked-versions.json`, bumped by hand). A PR builds every variant on the first train
+and three on the others (the newest open driver, proprietary 580, patched 470), one per build
+path; a release builds every variant on every train.
 
 ### Which release a box installs
 

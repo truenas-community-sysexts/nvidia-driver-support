@@ -257,10 +257,9 @@ class TrackedTrains(unittest.TestCase):
         for t in json.loads(TRACKED.read_text())["trains"]:
             self.assertEqual(train_key(t["key"] + ".0"), t["key"], t)
 
-    def test_smoke_build_target_is_a_tracked_train(self):
-        tracked = json.loads(TRACKED.read_text())
-        keys = [t["key"] for t in tracked["trains"]]
-        self.assertIn(train_key(tracked["truenas"]["version"]), keys)
+    def test_each_smoke_version_is_on_its_own_train(self):
+        for t in json.loads(TRACKED.read_text())["trains"]:
+            self.assertEqual(train_key(t["smoke"]), t["key"], t)
 
 
 class SnippetBashSafety(unittest.TestCase):

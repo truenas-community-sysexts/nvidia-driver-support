@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Validate that .github/tracked-versions.json has the shape the CI machinery
-# assumes: build-sysext.yml reads the `truenas` block, release.yml and
-# promote.yml read the `trains` list.
+# assumes: build-sysext.yml, release.yml and promote.yml read the `trains`
+# list.
 #
 # Run locally:
 #   .github/scripts/validate-tracked-versions.sh
@@ -37,19 +37,9 @@ except json.JSONDecodeError as e:
 if not isinstance(data, dict):
     fail("top-level value must be an object")
 
-# The smoke-build target (build-sysext.yml).
-truenas = data.get("truenas")
-if not isinstance(truenas, dict):
-    fail("'truenas' key missing or not an object")
-tn_version = truenas.get("version")
-if not isinstance(tn_version, str) or not re.match(r"^\d+(\.\d+){1,4}$", tn_version):
-    fail(f"'truenas.version' missing or malformed (got {tn_version!r}); expected X.Y[.Z[.W[.V]]]")
-tn_train = truenas.get("train")
-if not isinstance(tn_train, str) or not re.match(r"^[A-Z][a-zA-Z]+$", tn_train):
-    fail(f"'truenas.train' missing or malformed (got {tn_train!r}); expected capitalized word (e.g. Goldeye)")
-
 # Supported trains: one hardware-test issue each per release (release.yml),
-# and promote.yml writes `verified-train: <key>` when one closes as completed.
+# promote.yml writes `verified-train: <key>` when one closes as completed,
+# and build-sysext.yml builds against each one's smoke version.
 trains = data.get("trains")
 if not isinstance(trains, list) or not trains:
     fail("'trains' missing or not a non-empty list")
@@ -76,7 +66,12 @@ for i, t in enumerate(trains):
     channel = t.get("channel")
     if channel not in ("stable", "preview"):
         fail(f"{where}.channel must be 'stable' or 'preview' (got {channel!r})")
+    # A TrueNAS release build-nvidia-sysext.sh can download. Its train key
+    # is tested against get.sh's function (tests/test_release_selection.py).
+    smoke = t.get("smoke")
+    if not isinstance(smoke, str) or not re.match(r"^\d+(\.\d+){1,4}(-(BETA|RC)\.\d+)?$", smoke):
+        fail(f"{where}.smoke missing or malformed (got {smoke!r}); expected e.g. 25.10.9 or 28.0.0-BETA.1")
 
-summary = ", ".join(f"{t['key']} ({t['channel']})" for t in trains)
-print(f"tracked-versions OK: smoke build TrueNAS {tn_version} ({tn_train}); trains {summary}")
+summary = ", ".join(f"{t['key']} ({t['channel']}, smoke {t['smoke']})" for t in trains)
+print(f"tracked-versions OK: trains {summary}")
 PY
