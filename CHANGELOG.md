@@ -6,6 +6,10 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ### Changed
 
+- **TrueNAS 27 is a stable train.** Its train in `tracked-versions.json` is now "TrueNAS 27"
+  with channel `stable`, so a release opens a regular `hardware-test` issue for 27 instead of a
+  `preview-hardware-test` one titled "TrueNAS 27 RC". The preview label and title stay for the
+  next major's betas.
 - **Releases are approved per TrueNAS train, and nothing unapproved is installed.** The new
   one-liner is `curl -fsSL .../main/get.sh | sudo bash` (uninstall: `... | sudo bash -s --
   --uninstall`). It derives the train from the TrueNAS version (the major from 26 on, so every

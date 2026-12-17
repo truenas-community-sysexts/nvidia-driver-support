@@ -2,8 +2,8 @@
 
 Each test closes a hardware-test issue against a canned release list and
 checks the release update and issue comment the workflow would make. The
-tracked trains come from the real .github/tracked-versions.json (25.10 is
-stable, 27 is preview)."""
+tracked trains come from the real .github/tracked-versions.json (25.10 and
+27, both stable)."""
 import copy
 import unittest
 from pathlib import Path
