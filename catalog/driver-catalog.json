@@ -3,11 +3,11 @@
   "schema_version": 1,
   "open_latest_count": 5,
   "open_latest": [
-    "595.99.02",
-    "590.48.01",
-    "580.178.04",
-    "575.64.05",
-    "570.211.01"
+    "620.85.02",
+    "615.78.08",
+    "610.57.04",
+    "595.112.13",
+    "590.48.01"
   ],
   "branches": {
     "latest": {
@@ -17,7 +17,7 @@
       "note": "Newest open-module driver in open_latest (Turing and newer)."
     },
     "legacy-580": {
-      "version": "580.178.04",
+      "version": "580.196.11",
       "kmod": "proprietary",
       "chips": [
         "GM",

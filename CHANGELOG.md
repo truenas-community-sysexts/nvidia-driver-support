@@ -6,6 +6,19 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ### Changed
 
+- **TrueNAS 27 is a stable train.** Its train in `tracked-versions.json` is now "TrueNAS 27"
+  with channel `stable`, so a release opens a regular `hardware-test` issue for 27 instead of a
+  `preview-hardware-test` one titled "TrueNAS 27 RC". The preview label and title stay for the
+  next major's betas.
+- **CI builds the driver against every TrueNAS train.** `build-sysext.yml` took one pinned
+  TrueNAS version (25.10.4, never bumped) and never built against TrueNAS 27's kernel. Each
+  train in `tracked-versions.json` now has a `smoke` version (25.10.9 and 27.0.1), replacing the
+  `truenas` block, and the matrix is train by driver variant: 18 builds on a release, job names
+  like `build 27 open-620`. A PR that touches the build runs every variant on the first train
+  and three on the others (newest open, proprietary 580, patched 470). The `truenas_version`
+  dispatch input still builds one version. Release notes list each train's smoke version. The
+  build's output check reads the image listing from a here-string instead of piping it into
+  `grep` under pipefail, which could fail a good build the way #132 did.
 - **Releases are approved per TrueNAS train, and nothing unapproved is installed.** The new
   one-liner is `curl -fsSL .../main/get.sh | sudo bash` (uninstall: `... | sudo bash -s --
   --uninstall`). It derives the train from the TrueNAS version (the major from 26 on, so every
@@ -46,6 +59,9 @@ All notable changes to `nvidia-driver-support` are documented here.
   next to the file and a partial with a different (or no) record is discarded; the download is
   also checked against the `.sha256` sidecar TrueNAS publishes, as `build-nvidia-sysext.sh`
   does.
+- **Python bytecode is no longer committed.** `tests/__pycache__/*.pyc` was tracked and nothing
+  ignored it, so running the tests left changes that `git add -A` picked up. `.gitignore`
+  now lists `__pycache__/`, and the tracked files are removed.
 - **The post-install message says what to expect until the reboot.** When a working driver
   is replaced, its kernel module stays loaded until the reboot: `nvidia-smi` fails with a
   driver/library mismatch and the whole Apps service can fail to start, not just GPU apps. The
@@ -177,6 +193,12 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ### Fixed
 
+- **The driver builds on TrueNAS 27 releases.** `build_update_url` had no download location for
+  a 26-or-later version without a `-BETA.` or `-RC.` suffix, so on 27.0.0 and 27.0.1 the on-host
+  build stopped with "Cannot build .update URL" and `recover-stock-nvidia.sh` with "no known
+  download location". Those releases are on `update-public.sys.truenas.net` under
+  `TrueNAS-<major>/` (for example `TrueNAS-27/TrueNAS-27.0.1.update`, with its `.sha256`), and
+  both scripts now use that.
 - **The installer-flag probe no longer drops advertised flags under SIGPIPE.**
   `select_installer_flags` tested the `--advanced-options` output with `printf | grep -q` under
   `set -o pipefail`; when `grep -q` exits early, `printf` can get SIGPIPE and the pipeline fails,

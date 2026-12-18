@@ -5,6 +5,7 @@ Each stage runs the real code (release.yml's and promote.yml's github-script
 under node, the selection snippet from get.sh), so a marker format change in
 any one of them breaks CI instead of silently approving nothing, or
 everything."""
+import re
 import unittest
 
 from release_fixtures import marker, release
@@ -12,7 +13,7 @@ from test_hardware_test_issue import render
 from test_promote import apply, close
 from test_release_selection import run_selection
 
-VERSIONS = {"25.10": "25.10.7", "27": "27.0.0-RC.1"}
+VERSIONS = {"25.10": "25.10.7", "27": "27.0.1"}
 
 
 def selected(releases, train):
@@ -25,7 +26,7 @@ class SignOffChain(unittest.TestCase):
         issues = render(run="80")["issues"]
         self.issues = {}
         for iss in issues:
-            key = "27" if "TrueNAS 27 RC" in iss["title"] else "25.10"
+            key = re.search(r"<!-- train: (\S+) -->", iss["body"]).group(1)
             self.issues[key] = dict(iss, number=len(self.issues) + 1,
                                     labels=[{"name": n} for n in iss["labels"]])
         self.releases = [release("v80", prerelease=True), release("v79")]
