@@ -145,7 +145,7 @@ path; a release builds every variant on every train.
 
 The one-liner is [`get.sh`](../get.sh) on `main`. It reads the TrueNAS version
 (`midclt call system.info`), derives the **train** (the major version from 26 on, so every
-26.x release including betas is train `26`; major.minor before that, e.g. `25.10`), lists the
+27.x release including RCs is train `27`; major.minor before that, e.g. `25.10`), lists the
 releases through the GitHub API, and picks the newest one **approved** for that train:
 
 - its notes carry `<!-- verified-train: <train> -->`, or

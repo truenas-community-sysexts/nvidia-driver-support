@@ -7,7 +7,7 @@ module load, sysext-vs-runtime driver version match, the stock backup, and the P
 
 `get.sh` (and `install-nvidia-driver.sh` run without `--release`) only installs a release that a
 hardware test approved for this box's TrueNAS train: the train is the major version from 26 on
-(every 26.x, betas included) and major.minor before that (25.10). No release is approved for
+(every 27.x, RCs included) and major.minor before that (25.10). No release is approved for
 this train yet, so it stopped rather than install something untested. The message lists the
 newest releases still waiting and links the open hardware-test issues; each issue title names
 its train. Testing one on this train and closing it as completed approves that release here.
