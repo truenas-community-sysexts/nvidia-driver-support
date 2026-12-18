@@ -714,14 +714,14 @@ run_interactive_picker() {
     [ -z "$reply" ] && reply="$def_idx"
     [ -n "$reply" ] || { echo "ERROR: no selection and no recommendation to default to." >&2; exit 1; }
 
-    if printf '%s' "$reply" | grep -qE '^[0-9]+$'; then
+    if grep -qE '^[0-9]+$' <<< "$reply"; then
         if [ "$reply" -lt 1 ] || [ "$reply" -gt "$n" ]; then
             echo "ERROR: selection out of range: $reply (1-$n)" >&2; exit 1
         fi
         i="$((reply-1))"
         if [ -n "${m_branch[$i]}" ]; then SELECTED_BRANCH="${m_branch[$i]}"
         else TARGET_NV_VER="${m_ver[$i]}"; SELECTED_BRANCH=""; fi
-    elif printf '%s' "$reply" | grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+    elif grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$' <<< "$reply"; then
         TARGET_NV_VER="$reply"; SELECTED_BRANCH=""
     else
         SELECTED_BRANCH="$reply"
@@ -897,7 +897,9 @@ do_check() {
     echo "=== install-nvidia-driver status ==="
     echo ""
 
-    if systemd-sysext list 2>/dev/null | awk '{print $1}' | grep -qx nvidia; then
+    # awk reads all of its input: an early-exiting grep -q would SIGPIPE
+    # the command, and pipefail would turn a match into a failure.
+    if systemd-sysext list 2>/dev/null | awk '$1 == "nvidia" {f = 1} END {exit !f}'; then
         record_pass "Sysext 'nvidia' merged into /usr"
     else
         record_fail "Sysext 'nvidia' not merged" "the driver sysext isn't active — re-run install"
@@ -944,7 +946,7 @@ do_check() {
         record_warn "Could not read sysext driver version" "unsquashfs missing or sysext unreadable"
     fi
 
-    if lsmod 2>/dev/null | awk '{print $1}' | grep -qx nvidia; then
+    if lsmod 2>/dev/null | awk '$1 == "nvidia" {f = 1} END {exit !f}'; then
         record_pass "Kernel module 'nvidia' loaded"
     else
         record_fail "Kernel module 'nvidia' not loaded" \
@@ -1102,7 +1104,7 @@ if [ -z "$DRIVER_SRC" ]; then
         echo "Custom .run: $TARGET_NV_VER ($(basename "$CUSTOM_RUN"))"
 
     elif [ -n "$DRIVER_VER" ]; then
-        echo "$DRIVER_VER" | grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$' \
+        grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$' <<< "$DRIVER_VER" \
             || { echo "ERROR: --driver must be X.Y.Z or X.Y (got: $DRIVER_VER)" >&2; exit 1; }
         TARGET_NV_VER="$DRIVER_VER"
         echo "Target driver (explicit): $TARGET_NV_VER"
@@ -1422,7 +1424,9 @@ if ! $DRY_RUN || [ -f "$DRIVER_SRC" ]; then
     if ! DRIVER_LISTING=$(unsquashfs -l "$DRIVER_SRC" 2>/dev/null); then
         echo "ERROR: unsquashfs -l failed on $DRIVER_SRC" >&2; exit 1
     fi
-    if ! printf '%s\n' "$DRIVER_LISTING" | grep -q 'extension-release.nvidia$'; then
+    # A here-string, not a pipe: the listing runs to thousands of lines, and
+    # under pipefail an early grep exit can reject a good image (#132).
+    if ! grep -q 'extension-release.nvidia$' <<< "$DRIVER_LISTING"; then
         echo "ERROR: $DRIVER_SRC missing extension-release.nvidia" >&2; exit 1
     fi
     NEW_DRIVER_VER=$(printf '%s\n' "$DRIVER_LISTING" \
