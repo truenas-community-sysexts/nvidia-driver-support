@@ -199,6 +199,11 @@ All notable changes to `nvidia-driver-support` are documented here.
   download location". Those releases are on `update-public.sys.truenas.net` under
   `TrueNAS-<major>/` (for example `TrueNAS-27/TrueNAS-27.0.1.update`, with its `.sha256`), and
   both scripts now use that.
+- **The installer's other `grep -q` checks no longer run in a pipeline under pipefail.** The
+  same SIGPIPE race as #132 (shellcheck SC2337) affected six more checks. The one that mattered
+  most is the final image check, which piped the whole `unsquashfs -l` listing of `nvidia.raw`
+  into `grep -q` and could reject a good image. `--check`'s sysext and kernel-module checks now
+  match in `awk`; the others read a here-string.
 - **The installer-flag probe no longer drops advertised flags under SIGPIPE.**
   `select_installer_flags` tested the `--advanced-options` output with `printf | grep -q` under
   `set -o pipefail`; when `grep -q` exits early, `printf` can get SIGPIPE and the pipeline fails,
