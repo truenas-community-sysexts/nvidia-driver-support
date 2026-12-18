@@ -13,18 +13,18 @@
 #
 # What it does:
 #   1. Reads the TrueNAS version (midclt call system.info) and derives the
-#      train: the major version from 26 on (every 26.x release, betas
-#      included, is train 26), major.minor before that (25.10).
+#      train: the major version from 26 on (every 27.x release, RCs
+#      included, is train 27), major.minor before that (25.10).
 #   2. Lists this repo's releases and picks the newest one approved for that
 #      train. A hardware test on a train approves a release for that train
 #      only (promote.yml writes a verified-train marker into its notes). A
 #      full release with no marker predates per-train sign-off and counts for
 #      every train. Nothing else is ever installed: with no approved release
 #      for the train it stops and points at the open hardware tests.
-#   3. Downloads THAT release's install-nvidia-driver.sh (or, with
-#      --uninstall, its uninstall-nvidia-driver.sh) and runs it with your
+#   3. Downloads THAT release's install-nvidia-driver.sh and runs it with your
 #      arguments plus --release=<tag>, so the tooling and driver catalog the
-#      installer fetches come from the same release.
+#      installer fetches come from the same release. With --uninstall it runs
+#      that release's uninstall-nvidia-driver.sh with your arguments only.
 #
 # --release=TAG skips step 1 and 2 and uses TAG as given.
 
@@ -54,8 +54,8 @@ except Exception:
     return 1
 }
 
-# Train key of a TrueNAS version: the major version from 26 on (26.0.0-BETA.3
-# and 26.1.2 are both train 26), major.minor before that (25.10.7 is 25.10,
+# Train key of a TrueNAS version: the major version from 26 on (27.0.0-RC.1
+# and 27.1.2 are both train 27), major.minor before that (25.10.7 is 25.10,
 # 25.04.2.6 is 25.04). Fails on anything else.
 truenas_train_key() {
     local v="$1" major minor
