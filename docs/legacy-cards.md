@@ -34,7 +34,8 @@ older than 515, which predate the open/proprietary split.
 The on-host build cross-compiles `nvidia.ko` against TrueNAS's running kernel (6.x).
 
 - **470.x** and **580.x** installers compile cleanly against 6.x kernels — these are the
-  branches CI smoke-tests on every change, so they're the ones we stand behind, and they're
+  branches CI smoke-tests before every release (and on PRs that touch the build), so they're
+  the ones we stand behind, and they're
   the only legacy entries in the catalog / picker.
 - **390.x** and **340.x** predate the 6.x kernel API. Their stock installers fail to build
   (missing/renamed kernel symbols, ancient GCC assumptions), so they are **not** catalog
@@ -52,7 +53,7 @@ installers build against modern kernels:
 #    - Frogging-Family `nvidia-all` (re-packs an installer with kernel patches)
 #    - distro AUR/overlay 390xx/340xx packages (lift their patches onto the .run)
 #    The filename MUST be canonical for the picker to read the version:
-#       NVIDIA-Linux-x86_64-<X.Y.Z|X.Y>-no-compat32.run
+#       NVIDIA-Linux-x86_64-<X.Y.Z|X.Y>[-no-compat32].run
 #
 # 2. Build + install with it:
 sudo install-nvidia-driver.sh \

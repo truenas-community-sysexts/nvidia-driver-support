@@ -13,7 +13,7 @@ curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-dr
 
 `get.sh` runs the installer from the newest release that a hardware test approved for your TrueNAS train (25.10; from 26 on the major version, so 27 for every 27.x release including RCs); see [Releases](#releases).
 
-> **Driver-only.** This repo owns the **driver swap**. If you want **MIG** on a Blackwell card, install [`nvidia-mig-support`](https://github.com/truenas-community-sysexts/nvidia-mig-support) after the reboot. The MIG sysext layers on top of whatever driver is present.  see [MIG coexistence](#coexistence-with-nvidia-mig-support).)
+> **Driver-only.** This repo owns the **driver swap**. If you want **MIG** on a Blackwell card, install [`nvidia-mig-support`](https://github.com/truenas-community-sysexts/nvidia-mig-support) after the reboot. The MIG sysext layers on top of whatever driver is present.
 
 ## Why this exists
 
@@ -26,7 +26,7 @@ TrueNAS ships exactly one NVIDIA driver, and recent releases moved to a 570.x+ b
 
 ## How a card maps to a driver
 
-The picker reads [`catalog/driver-catalog.json`](catalog/driver-catalog.json) (refreshed daily by CI) and detects your GPU via `/sys` (with `lspci` for the exact chip name when the system's PCI database knows it) to recommend a branch:
+The picker reads the release's copy of [`catalog/driver-catalog.json`](catalog/driver-catalog.json) (CI refreshes it daily on `main`; a refresh reaches a box once a release that carries it is approved for its train) and detects your GPU via `/sys` (with `lspci` for the exact chip name when the system's PCI database knows it) to recommend a branch:
 
 | Your card | Chip family | Recommended driver | Modules |
 | --- | --- | --- | --- |
@@ -34,13 +34,13 @@ The picker reads [`catalog/driver-catalog.json`](catalog/driver-catalog.json) (r
 | Maxwell · Pascal · Volta — GTX 900/10-series, Quadro P-series, Titan V | `GM`/`GP`/`GV` | `legacy-580` | proprietary |
 | Kepler — GTX 600/700, Quadro K-series, Tesla K-series | `GK` | `legacy-470` | proprietary |
 
-All three tiers **build against TrueNAS's current 6.x kernel and are smoke-tested in CI** on every change. Kepler/`legacy-470` is EOL upstream and only compiles on 6.x thanks to a community patch set ([`nvidia-470xx-linux-mainline`](https://github.com/joanbm/nvidia-470xx-linux-mainline)) that the build downloads on your host, at a pinned commit, and applies for you.
+All three tiers **build against TrueNAS's current 6.x kernel and are smoke-tested in CI** before every release and on PRs that touch the build. Kepler/`legacy-470` is EOL upstream and only compiles on 6.x thanks to a community patch set ([`nvidia-470xx-linux-mainline`](https://github.com/joanbm/nvidia-470xx-linux-mainline)) that the build downloads on your host, at a pinned commit, and applies for you.
 
 > **Older than Kepler?** **Fermi** (GTX 400/500, `GF` → 390.x) and **Tesla gen 1–2** (8/9/200-series, `G8x`/`G9x`/`GT2xx` → 340.x) are **not supported out of the box** — those EOL installers don't compile against the 6.x kernel and this repo ships **no** patches for them. You can still attempt one by supplying your own community-patched installer via `--custom-run` or `--run-url` (see [docs/legacy-cards.md](docs/legacy-cards.md)); expect to do the legwork.
 
 A card **newer than the host's PCI database** (e.g. a just-released GPU) won't have a chip name to map, but it's still detected as an NVIDIA display device via `/sys` and treated as Turing+ → the latest open driver.
 
-`--list` prints the live catalog with exact versions **and module flavor**. Through the `curl … | sudo bash` one-liner, flags for the script go after `bash -s --` (otherwise they're consumed by `curl`/`bash`):
+`--list` prints the catalog of the release in use with exact versions **and module flavor**. Through the `curl … | sudo bash` one-liner, flags for the script go after `bash -s --` (otherwise they're consumed by `curl`/`bash`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-driver-support/main/get.sh | sudo bash -s -- --list
@@ -123,7 +123,7 @@ curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-dr
 
 ## After a TrueNAS update
 
-The PREINIT restores your custom driver automatically when an update wipes `/usr`. If the update **bumped the kernel**, the bundled `nvidia.ko` no longer matches — `journalctl -b -t nvidia-preinit-driver` logs a loud kernel-mismatch error. Re-run the install one-liner (or the staged `build-on-host.sh`) to rebuild against the new kernel:
+The PREINIT restores your custom driver automatically when an update wipes `/usr`. If the update **bumped the kernel**, the bundled `nvidia.ko` no longer matches — `journalctl -b -t nvidia-preinit-driver` logs a loud kernel-mismatch error. Re-run the install one-liner to rebuild against the new kernel:
 
 ```bash
 curl -fsSL .../main/get.sh | sudo bash -s -- --rebuild

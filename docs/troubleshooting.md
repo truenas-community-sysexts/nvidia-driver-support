@@ -47,8 +47,6 @@ one. Then rebuild against the new kernel:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-driver-support/main/get.sh \
   | sudo bash -s -- --rebuild
-# or, using the staged helper (no network round-trip):
-sudo /mnt/<pool>/.config/nvidia-gpu/scripts/build-on-host.sh --help
 ```
 
 ## The on-host build fails for a Fermi/Tesla card (390.x / 340.x)
@@ -149,7 +147,13 @@ build artifacts (keeps the stock backup). Reboot required so the stock kernel mo
 
 ## GPU not detected by the picker
 
-If `lspci` can't be parsed (unknown card, missing pci.ids), the interactive picker falls back
-to asking for a branch. Find your chip prefix manually with
-`lspci -nn -d 10de:` and pass `--branch=NAME` or `--driver=X.Y.Z` (see
-[legacy-cards.md](legacy-cards.md#finding-your-chip-prefix-manually)).
+The picker finds the card under `/sys` (vendor `0x10de`, display class), so it works without
+`lspci`; `lspci` only supplies the chip name. A card the host's PCI database doesn't name (a
+chip newer than the database) is treated as Turing or newer and defaults to the `latest` open
+driver, as the [README](../README.md#how-a-card-maps-to-a-driver) says. If it is actually a
+pre-Turing card, pick a legacy branch in the menu or pass `--branch=NAME`.
+
+The install only stops with `no card detected and no controlling terminal to prompt` when it
+finds no NVIDIA display device under `/sys` (or a Fermi/Tesla card) and has no terminal to show
+the menu on. Find your chip prefix manually with `lspci -nn -d 10de:` and pass `--branch=NAME`
+or `--driver=X.Y.Z` (see [legacy-cards.md](legacy-cards.md#finding-your-chip-prefix-manually)).

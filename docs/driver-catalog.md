@@ -2,8 +2,10 @@
 
 [`catalog/driver-catalog.json`](../catalog/driver-catalog.json) is the data the picker reads:
 which versions exist, which one each card series wants, and how to map a detected GPU to a
-branch. It's refreshed daily by CI so `--list`, `--branch=latest`, and the card-detected
-recommendation stay current with no manual upkeep.
+branch. CI refreshes it daily on `main` with no manual upkeep. The installer reads the copy
+attached to the release it runs from, so a refresh reaches `--list`, `--branch=latest`, and the
+card-detected recommendation on a box once a release that carries it is approved for the box's
+train.
 
 ## Format
 
@@ -48,9 +50,14 @@ recommendation stay current with no manual upkeep.
 2. Recompute `open_latest` — newest open-capable version **per major**, capped at N, **never
    above `latest.txt`**, each verified to ship a `-no-compat32.run` — and each legacy branch's
    `version` (newest release matching that branch's major; NVIDIA still ships occasional
-   security updates to legacy branches).
+   security updates to legacy branches). The ceiling never drops below the committed
+   `open_latest[0]`: some CDN edges serve a stale `latest.txt`, and an older value is logged
+   and ignored. If `latest.txt` can't be fetched, `open_latest` is left as it is.
 3. Everything else — `chip_map`, `kmod`, `support`, notes — is **preserved verbatim**.
 4. Commit `catalog/driver-catalog.json` if it changed.
+5. After a commit, dispatch `release.yml` with a summary of the changes. That cuts a
+   pre-release and opens the hardware-test issues (see
+   [architecture.md](architecture.md#releases--cadence)).
 
 Run it manually from the repo root:
 

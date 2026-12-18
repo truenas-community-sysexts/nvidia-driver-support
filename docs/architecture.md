@@ -81,7 +81,8 @@ This is the **only** PREINIT this repo registers. If you also run `nvidia-mig-su
 3. `cp` the new `nvidia.raw`
 4. `zfs set readonly=on <usr-dataset>`
 5. `ln -sf` into `/etc/extensions/` (`/etc` is writable, no toggle)
-6. `systemd-sysext merge` + `systemctl daemon-reload`
+6. `systemd-sysext refresh` + `systemctl daemon-reload` (refresh, not merge: TrueNAS's own
+   nvidia handler may have re-merged `/usr` in the meantime)
 
 A cleanup trap restores `readonly=on` if the script dies mid-swap, so a failure never
 leaves `/usr` writable.
@@ -97,8 +98,9 @@ staging filter.
 
 [`catalog/driver-catalog.json`](../catalog/driver-catalog.json) lists the latest open
 drivers, one pinned version per legacy branch, and a chip-prefix → branch map. The picker in
-[`install-nvidia-driver.sh`](../scripts/install-nvidia-driver.sh) reads `lspci`, extracts the
-GPU chip prefix, and recommends a branch. The catalog is refreshed daily by
+[`install-nvidia-driver.sh`](../scripts/install-nvidia-driver.sh) finds the GPU under `/sys`,
+takes the chip prefix from `lspci` when the PCI database names the chip, and recommends a
+branch (an unnamed chip gets `latest`). The catalog is refreshed daily by
 [`check-drivers.yml`](../.github/workflows/check-drivers.yml) — see
 [driver-catalog.md](driver-catalog.md).
 
@@ -130,9 +132,10 @@ versions — a kernel bump just triggers an on-host rebuild. (This is why the ol
 - [`check-drivers.yml`](../.github/workflows/check-drivers.yml) — daily; refreshes the picker
   catalog from the NVIDIA index. `open_latest` is newest-per-major, bounded by `latest.txt`
   (NVIDIA's blessed production latest — so betas / not-yet-promoted versions never appear) and
-  `.run`-shipping-checked; plus the legacy branch pins. (There is no auto-release cadence:
-  releases are cut by hand, since a TrueNAS/NVIDIA bump changes a release's *content* only via
-  the catalog, and the tooling is version-agnostic.)
+  `.run`-shipping-checked; plus the legacy branch pins. When the catalog changed it commits it
+  to `main` and dispatches `release.yml` with a summary of the changes, so new drivers reach
+  boxes only through a gated pre-release and its hardware tests. Tooling-only releases are
+  dispatched by hand.
 
 Build validation is the smoke (`build-sysext.yml`), run on PRs that touch the build path and
 as the required first job of every release, plus the user's on-host build. The smoke builds each driver
@@ -154,9 +157,9 @@ releases through the GitHub API, and picks the newest one **approved** for that 
 
 A marker for another train only does not count, and nothing unapproved is installed on stable or
 beta boxes: with no approved release for the train it stops and links the open hardware-test
-issues. It then downloads **that** release's `install-nvidia-driver.sh` (or, with `--uninstall`,
-its `uninstall-nvidia-driver.sh`) and runs it with the user's arguments plus `--release=<tag>`,
-so the installer's own downloads (build helpers, PREINIT helper, catalog) come from the same
+issues. It then downloads **that** release's `install-nvidia-driver.sh` and runs it with the
+user's arguments plus `--release=<tag>` (with `--uninstall` it runs that release's
+`uninstall-nvidia-driver.sh` with the user's arguments only), so the installer's own downloads (build helpers, PREINIT helper, catalog) come from the same
 release, with no fallback to `main`. `--release=TAG` skips the selection.
 
 `install-nvidia-driver.sh` run on its own (a raw download from `main`) resolves its release by
