@@ -9,6 +9,7 @@ per-train duplicate check."""
 import json
 import os
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -40,11 +41,24 @@ const context = { repo: { owner: 'truenas-community-sysexts', repo: 'nvidia-driv
 """
 
 
-def render(run="80", change="", open_issues=(), existing_labels=()):
+def render(run="80", change="", open_issues=(), existing_labels=(), trains=None):
+    """trains replaces the tracked list, for a channel no real train has."""
     env = dict(os.environ, RUN_NUMBER=run, CHANGE_SUMMARY=change)
-    return run_script(HARNESS, step_script("release.yml", STEP),
-                      {"open": list(open_issues),
-                       "existingLabels": list(existing_labels)}, env=env)
+    script = step_script("release.yml", STEP)
+    state = {"open": list(open_issues), "existingLabels": list(existing_labels)}
+    if trains is None:
+        return run_script(HARNESS, script, state, env=env)
+    path = "'.github/tracked-versions.json'"
+    assert script.count(path) == 1, "the step no longer reads tracked-versions.json once"
+    with tempfile.TemporaryDirectory() as tmp:
+        tracked = Path(tmp) / "tracked-versions.json"
+        tracked.write_text(json.dumps({"trains": trains}))
+        return run_script(HARNESS, script.replace(path, json.dumps(str(tracked))),
+                          state, env=env)
+
+
+PREVIEW_TRAINS = [{"key": "27", "name": "TrueNAS 27", "channel": "stable"},
+                  {"key": "28", "name": "TrueNAS 28 BETA", "channel": "preview"}]
 
 
 def open_issue(title, body="", labels=("hardware-test",), number=7):
@@ -91,16 +105,15 @@ class PerTrain(unittest.TestCase):
         self.assertEqual(self.by_train["25.10"]["title"],
                          f"Hardware test: {drivers()} | any NVIDIA GPU, TrueNAS 25.10 | installer v80")
         self.assertEqual(self.by_train["27"]["title"],
-                         f"Preview hardware test: {drivers()} | any NVIDIA GPU, TrueNAS 27 RC | installer v80")
+                         f"Hardware test: {drivers()} | any NVIDIA GPU, TrueNAS 27 | installer v80")
 
     def test_labels_follow_the_channel(self):
         self.assertEqual(self.by_train["25.10"]["labels"], ["hardware-test"])
-        self.assertEqual(self.by_train["27"]["labels"], ["preview-hardware-test"])
-        self.assertEqual(sorted(l["name"] for l in self.out["labels"]),
-                         ["hardware-test", "preview-hardware-test"])
+        self.assertEqual(self.by_train["27"]["labels"], ["hardware-test"])
+        self.assertEqual([l["name"] for l in self.out["labels"]], ["hardware-test"])
 
     def test_existing_labels_are_fine(self):
-        out = render(existing_labels=["hardware-test", "preview-hardware-test"])
+        out = render(existing_labels=["hardware-test"])
         self.assertEqual(len(out["issues"]), 2)
 
     def test_markers_promote_yml_parses(self):
@@ -114,8 +127,8 @@ class PerTrain(unittest.TestCase):
 
     def test_body_tells_the_tester_which_train(self):
         body = self.by_train["27"]["body"]
-        self.assertIn("approves it for **TrueNAS 27 RC** boxes only", body)
-        self.assertIn("on a TrueNAS 27 RC box", body)
+        self.assertIn("approves it for **TrueNAS 27** boxes only", body)
+        self.assertIn("on a TrueNAS 27 box", body)
         self.assertIn("TrueNAS 25.10 has its own issue for this release", body)
         self.assertIn("cat /etc/version                       # starts with 27.", body)
         self.assertIn("`verified-train: 27`", body)
@@ -145,9 +158,25 @@ class PerTrain(unittest.TestCase):
             self.assertIn("### What changed\n- open latest 595.99.02 -> 600.1", iss["body"])
 
 
+class PreviewTrain(unittest.TestCase):
+    # No tracked train is a preview today; the next major's beta will be.
+    def setUp(self):
+        self.out = render(trains=PREVIEW_TRAINS)
+        self.by_train = {re.search(r"<!-- train: (\S+) -->", i["body"]).group(1): i
+                         for i in self.out["issues"]}
+
+    def test_preview_train_gets_its_own_title_and_label(self):
+        self.assertEqual(self.by_train["28"]["title"],
+                         f"Preview hardware test: {drivers()} | any NVIDIA GPU, TrueNAS 28 BETA | installer v80")
+        self.assertEqual(self.by_train["28"]["labels"], ["preview-hardware-test"])
+        self.assertEqual(self.by_train["27"]["labels"], ["hardware-test"])
+        self.assertEqual(sorted(l["name"] for l in self.out["labels"]),
+                         ["hardware-test", "preview-hardware-test"])
+
+
 class DuplicateCheck(unittest.TestCase):
-    def trains_created(self, *open_issues):
-        out = render(open_issues=open_issues)
+    def trains_created(self, *open_issues, trains=None):
+        out = render(open_issues=open_issues, trains=trains)
         return sorted(re.search(r"<!-- train: (\S+) -->", i["body"]).group(1)
                       for i in out["issues"])
 
@@ -156,9 +185,13 @@ class DuplicateCheck(unittest.TestCase):
         self.assertEqual(self.trains_created(open_issue("renamed", body)), ["27"])
 
     def test_open_issue_for_tag_and_train_by_title(self):
-        title = "Preview hardware test: x | any NVIDIA GPU, TrueNAS 27 RC | installer v80"
+        title = "Hardware test: x | any NVIDIA GPU, TrueNAS 27 | installer v80"
+        self.assertEqual(self.trains_created(open_issue(title)), ["25.10"])
+
+    def test_open_preview_issue_by_title(self):
+        title = "Preview hardware test: x | any NVIDIA GPU, TrueNAS 28 BETA | installer v80"
         self.assertEqual(self.trains_created(
-            open_issue(title, labels=("preview-hardware-test",))), ["25.10"])
+            open_issue(title, labels=("preview-hardware-test",)), trains=PREVIEW_TRAINS), ["27"])
 
     def test_old_single_issue_covers_every_train(self):
         title = ("Hardware test: NVIDIA driver 595.99.02 (also 580.178.04, 470.256.02) | "

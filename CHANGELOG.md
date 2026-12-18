@@ -6,6 +6,19 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ### Changed
 
+- **TrueNAS 27 is a stable train.** Its train in `tracked-versions.json` is now "TrueNAS 27"
+  with channel `stable`, so a release opens a regular `hardware-test` issue for 27 instead of a
+  `preview-hardware-test` one titled "TrueNAS 27 RC". The preview label and title stay for the
+  next major's betas.
+- **CI builds the driver against every TrueNAS train.** `build-sysext.yml` took one pinned
+  TrueNAS version (25.10.4, never bumped) and never built against TrueNAS 27's kernel. Each
+  train in `tracked-versions.json` now has a `smoke` version (25.10.9 and 27.0.1), replacing the
+  `truenas` block, and the matrix is train by driver variant: 18 builds on a release, job names
+  like `build 27 open-620`. A PR that touches the build runs every variant on the first train
+  and three on the others (newest open, proprietary 580, patched 470). The `truenas_version`
+  dispatch input still builds one version. Release notes list each train's smoke version. The
+  build's output check reads the image listing from a here-string instead of piping it into
+  `grep` under pipefail, which could fail a good build the way #132 did.
 - **Releases are approved per TrueNAS train, and nothing unapproved is installed.** The new
   one-liner is `curl -fsSL .../main/get.sh | sudo bash` (uninstall: `... | sudo bash -s --
   --uninstall`). It derives the train from the TrueNAS version (the major from 26 on, so every
