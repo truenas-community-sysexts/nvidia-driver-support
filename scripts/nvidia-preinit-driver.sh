@@ -81,7 +81,7 @@ select_persist_nvidia() {
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
 select_persist_nvidia "$SELF_DIR"
 if [ "$PERSIST_DIR" != "$SELF_DIR" ]; then
-    log "Not run from /mnt/<pool>/.config/nvidia-gpu (${SELF_DIR:-unknown}); used the first pool with a custom nvidia.raw"
+    log "Not run from /mnt/<pool>/.config/nvidia-gpu (${SELF_DIR:-unknown}); looked for a custom nvidia.raw on every pool"
 fi
 if [ "${#IGNORED[@]}" -gt 0 ]; then
     log "WARN: ignoring custom nvidia.raw on other pools (delete the ones you no longer use): ${IGNORED[*]}"
