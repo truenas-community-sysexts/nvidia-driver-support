@@ -46,6 +46,9 @@ All notable changes to `nvidia-driver-support` are documented here.
   next to the file and a partial with a different (or no) record is discarded; the download is
   also checked against the `.sha256` sidecar TrueNAS publishes, as `build-nvidia-sysext.sh`
   does.
+- **Python bytecode is no longer committed.** `tests/__pycache__/*.pyc` was tracked and nothing
+  ignored it, so running the tests left changes that `git add -A` picked up. `.gitignore`
+  now lists `__pycache__/`, and the tracked files are removed.
 - **The post-install message says what to expect until the reboot.** When a working driver
   is replaced, its kernel module stays loaded until the reboot: `nvidia-smi` fails with a
   driver/library mismatch and the whole Apps service can fail to start, not just GPU apps. The
