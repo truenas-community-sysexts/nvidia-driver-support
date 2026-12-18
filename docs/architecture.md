@@ -23,13 +23,13 @@ with a driver **catalog + card-aware picker** on top and all MIG tooling removed
                 └─────────────────────────────────────────────────────────┘
 ```
 
-Unlike the MIG repo there is no second lightweight sysext — the only artifact is the
+Unlike the MIG repo there is no second lightweight sysext: the only artifact is the
 driver `nvidia.raw`, swapped in place of the one TrueNAS ships. Because it's the only
 sysext (no second tooling sysext to collide with), `nvidia.raw` also bundles the MIT
-`uninstall-nvidia-driver` at `/usr/bin/` — on PATH whenever the custom driver is merged.
+`uninstall-nvidia-driver` at `/usr/bin/`, on PATH whenever the custom driver is merged.
 The install script additionally stages a copy (plus `recover-stock-nvidia.sh` and the build
 helpers) to `/mnt/<pool>/.config/nvidia-gpu/scripts/`, which survives when the sysext is
-unmerged or restored to stock — so an uninstall always has a script to run.
+unmerged or restored to stock, so an uninstall always has a script to run.
 
 ## Build pipeline
 
@@ -41,7 +41,7 @@ install, via [`build-on-host.sh`](../scripts/build-on-host.sh)):
 1. Download the official TrueNAS `.update`, peel its two-level squashfs, extract
    `usr/src` + `usr/lib/modules` to get the **kernel headers** for the running kernel.
 2. Download the NVIDIA `.run` for the chosen version.
-3. **Select installer flags per branch** — `select_installer_flags()` filters the flag set
+3. **Select installer flags per branch**: `select_installer_flags()` filters the flag set
    against the installer's own `--advanced-options` listing. Pre-515 legacy installers don't have
    `--kernel-module-type` (proprietary-only) and may lack `--no-drm`/`--install-libglvnd`;
    those are dropped so the old `.run` doesn't abort.
@@ -50,7 +50,7 @@ install, via [`build-on-host.sh`](../scripts/build-on-host.sh)):
    build a **combined `modules.dep`** over the full module tree (so the overlay doesn't
    hide other kernel modules), write `extension-release.nvidia` (`ID=_any`), squashfs.
 
-The driver build is **identical** to the MIG repo's — it never contained MIG tooling — so
+The driver build is **identical** to the MIG repo's (it never contained MIG tooling), so
 the only behavioral change here is the branch-aware installer flag selection (step 3).
 
 ## Boot-time activation: TrueNAS PREINIT
@@ -70,7 +70,7 @@ TrueNAS boot → systemd-sysext merges nvidia.raw
 ```
 
 This is the **only** PREINIT this repo registers. If you also run `nvidia-mig-support`
-(default mode), it registers its own independent MIG-service PREINIT — order doesn't matter.
+(default mode), it registers its own independent MIG-service PREINIT; order doesn't matter.
 
 ## Why the ZFS readonly dance
 
@@ -81,7 +81,8 @@ This is the **only** PREINIT this repo registers. If you also run `nvidia-mig-su
 3. `cp` the new `nvidia.raw`
 4. `zfs set readonly=on <usr-dataset>`
 5. `ln -sf` into `/etc/extensions/` (`/etc` is writable, no toggle)
-6. `systemd-sysext merge` + `systemctl daemon-reload`
+6. `systemd-sysext refresh` + `systemctl daemon-reload` (refresh, not merge: TrueNAS's own
+   nvidia handler may have re-merged `/usr` in the meantime)
 
 A cleanup trap restores `readonly=on` if the script dies mid-swap, so a failure never
 leaves `/usr` writable.
@@ -89,7 +90,7 @@ leaves `/usr` writable.
 ## What's NOT in the build
 
 Same exclusions as the MIG repo's driver build: no `nvidia-drm.ko` (TrueNAS kernel lacks
-`drm_fbdev_ttm_driver_fbdev_probe`; irrelevant on a headless NAS — built with `--no-drm`),
+`drm_fbdev_ttm_driver_fbdev_probe`; irrelevant on a headless NAS; built with `--no-drm`),
 no DKMS source, no docs/man/licenses, no apt repo config. See the build script for the full
 staging filter.
 
@@ -97,20 +98,21 @@ staging filter.
 
 [`catalog/driver-catalog.json`](../catalog/driver-catalog.json) lists the latest open
 drivers, one pinned version per legacy branch, and a chip-prefix → branch map. The picker in
-[`install-nvidia-driver.sh`](../scripts/install-nvidia-driver.sh) reads `lspci`, extracts the
-GPU chip prefix, and recommends a branch. The catalog is refreshed daily by
-[`check-drivers.yml`](../.github/workflows/check-drivers.yml) — see
+[`install-nvidia-driver.sh`](../scripts/install-nvidia-driver.sh) finds the GPU under `/sys`,
+takes the chip prefix from `lspci` when the PCI database names the chip, and recommends a
+branch (an unnamed chip gets `latest`). The catalog is refreshed daily by
+[`check-drivers.yml`](../.github/workflows/check-drivers.yml); see
 [driver-catalog.md](driver-catalog.md).
 
 ## Releases + cadence
 
 A release is a **tooling + catalog snapshot**, tagged `v<N>` (the auto-incrementing
 `github.run_number`). It carries the MIT install scripts + the driver catalog and **no
-`nvidia.raw`** (EULA — same reason the MIG repo only publishes its open component). Critically
+`nvidia.raw`** (EULA: same reason the MIG repo only publishes its open component). Critically
 it is **not** tied to a driver, module flavor, or TrueNAS version: the install script reads the
 bundled catalog, detects the card, and builds the right driver on the host against the host's
 kernel. So one release covers the whole driver × kmod × card matrix and works across TrueNAS
-versions — a kernel bump just triggers an on-host rebuild. (This is why the old
+versions; a kernel bump just triggers an on-host rebuild. (This is why the old
 `v<truenas>-nvidia<driver>-rN` scheme, inherited from the Blackwell-only MIG repo, didn't fit.)
 
 - [`release.yml`](../.github/workflows/release.yml): runs the full `build-sysext.yml` smoke
@@ -127,12 +129,13 @@ versions — a kernel bump just triggers an on-host rebuild. (This is why the ol
   appends the changelog, in the same update. GitHub's "Latest" is the newest release
   signed off on any train (by run number), but nothing selects by it. An issue with no train marker (from
   before per-train issues) keeps the old behavior: full release, Latest, no marker.
-- [`check-drivers.yml`](../.github/workflows/check-drivers.yml) — daily; refreshes the picker
+- [`check-drivers.yml`](../.github/workflows/check-drivers.yml): daily; refreshes the picker
   catalog from the NVIDIA index. `open_latest` is newest-per-major, bounded by `latest.txt`
-  (NVIDIA's blessed production latest — so betas / not-yet-promoted versions never appear) and
-  `.run`-shipping-checked; plus the legacy branch pins. (There is no auto-release cadence:
-  releases are cut by hand, since a TrueNAS/NVIDIA bump changes a release's *content* only via
-  the catalog, and the tooling is version-agnostic.)
+  (NVIDIA's blessed production latest, so betas / not-yet-promoted versions never appear) and
+  `.run`-shipping-checked; plus the legacy branch pins. When the catalog changed it commits it
+  to `main` and dispatches `release.yml` with a summary of the changes, so new drivers reach
+  boxes only through a gated pre-release and its hardware tests. Tooling-only releases are
+  dispatched by hand.
 
 Build validation is the smoke (`build-sysext.yml`), run on PRs that touch the build path and
 as the required first job of every release, plus the user's on-host build. The smoke builds each driver
@@ -154,9 +157,9 @@ releases through the GitHub API, and picks the newest one **approved** for that 
 
 A marker for another train only does not count, and nothing unapproved is installed on stable or
 beta boxes: with no approved release for the train it stops and links the open hardware-test
-issues. It then downloads **that** release's `install-nvidia-driver.sh` (or, with `--uninstall`,
-its `uninstall-nvidia-driver.sh`) and runs it with the user's arguments plus `--release=<tag>`,
-so the installer's own downloads (build helpers, PREINIT helper, catalog) come from the same
+issues. It then downloads **that** release's `install-nvidia-driver.sh` and runs it with the
+user's arguments plus `--release=<tag>` (with `--uninstall` it runs that release's
+`uninstall-nvidia-driver.sh` with the user's arguments only), so the installer's own downloads (build helpers, PREINIT helper, catalog) come from the same
 release, with no fallback to `main`. `--release=TAG` skips the selection.
 
 `install-nvidia-driver.sh` run on its own (a raw download from `main`) resolves its release by

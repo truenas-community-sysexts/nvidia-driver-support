@@ -14,7 +14,7 @@
 
 The NVIDIA 470 legacy branch (`470.256.02` is its final release) is end-of-life
 upstream and its kernel-module source does not compile against modern Linux
-kernels — TrueNAS 25.10 ships 6.12. This community patch series lets the
+kernels (TrueNAS 25.10 ships 6.12). This community patch series lets the
 otherwise-uncompilable 470 driver build against current kernels.
 
 `scripts/build-nvidia-sysext.sh` applies these patches to the extracted driver
