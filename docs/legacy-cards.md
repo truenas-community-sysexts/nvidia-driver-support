@@ -15,14 +15,14 @@ does.
 | Volta | `GV` | Titan V, Tesla V100 | **580.x** | proprietary | ✅ yes |
 | Turing+ | `TU`/`GA`/`AD`/`GB`/`GH` | RTX 20/30/40/50, A/L-series | current (590+) | open | ✅ yes |
 | Fermi | `GF` | GTX 400/500, Quadro 2000 | 390.x *(no branch)* | proprietary | ⚠️ no (patched `.run`) |
-| Tesla (gen 1–2) | `G8x`/`G9x`/`GT2xx` | 8/9/200-series, Quadro FX | 340.x *(no branch)* | proprietary | ⚠️ no (patched `.run`) |
+| Tesla (gen 1-2) | `G8x`/`G9x`/`GT2xx` | 8/9/200-series, Quadro FX | 340.x *(no branch)* | proprietary | ⚠️ no (patched `.run`) |
 
 Sources: NVIDIA's [legacy GPU release timeframes](https://nvidia.custhelp.com/app/answers/detail/a_id/3142/)
 and the [580 = last for Maxwell/Pascal/Volta announcement](https://nvidia.custhelp.com/app/answers/detail/a_id/5676/).
 
 ## Why proprietary modules for legacy cards
 
-NVIDIA's **open** kernel modules only support GPUs with a GSP — **Turing and newer**.
+NVIDIA's **open** kernel modules only support GPUs with a GSP: **Turing and newer**.
 Maxwell/Pascal/Volta and older have no open path, so every legacy branch is built with
 `--kmod=proprietary`. The picker forces this automatically; if you pass `--kmod=open` on a
 detected pre-Turing card the install refuses (the modules literally don't exist) unless you
@@ -33,13 +33,13 @@ older than 515, which predate the open/proprietary split.
 
 The on-host build cross-compiles `nvidia.ko` against TrueNAS's running kernel (6.x).
 
-- **470.x** and **580.x** installers compile cleanly against 6.x kernels — these are the
+- **470.x** and **580.x** installers compile cleanly against 6.x kernels. These are the
   branches CI smoke-tests before every release (and on PRs that touch the build), so they're
   the ones we stand behind, and they're
   the only legacy entries in the catalog / picker.
 - **390.x** and **340.x** predate the 6.x kernel API. Their stock installers fail to build
   (missing/renamed kernel symbols, ancient GCC assumptions), so they are **not** catalog
-  branches — the picker won't offer or recommend them. A detected Fermi/Tesla card is flagged
+  branches; the picker won't offer or recommend them. A detected Fermi/Tesla card is flagged
   with no automatic recommendation. To use one, bring a patched `.run` (below) via
   `--custom-run` / `--run-url`.
 
@@ -62,12 +62,12 @@ sudo install-nvidia-driver.sh \
 # The build forces proprietary modules for a pre-515 version automatically.
 ```
 
-`--custom-run` (a local file) — alongside `--driver=X.Y.Z` (any version on NVIDIA's CDN) and
-`--run-url=URL` (any `.run` by URL) — is how you install **anything the catalog doesn't list**:
+`--custom-run` (a local file), alongside `--driver=X.Y.Z` (any version on NVIDIA's CDN) and
+`--run-url=URL` (any `.run` by URL), is how you install **anything the catalog doesn't list**:
 a vGPU / NVENC-patched build, a beta, or a version above the catalog's `latest.txt` ceiling.
 
 If even a patched `.run` won't compile (very old GCC requirements, removed kernel APIs),
-the card is genuinely past what a modern TrueNAS kernel can host — there's no sysext that
+the card is genuinely past what a modern TrueNAS kernel can host; there's no sysext that
 fixes that.
 
 ## Finding your chip prefix manually
