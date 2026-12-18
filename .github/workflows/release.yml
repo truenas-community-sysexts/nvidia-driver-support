@@ -81,13 +81,14 @@ jobs:
           if change:
               parts += ["### What changed", change, ""]
           parts += [
-              "The **NVIDIA driver installer** for TrueNAS — the MIT install scripts + the driver catalog. It does **not** ship a prebuilt driver (NVIDIA's EULA bars redistributing the proprietary userspace): the installer detects your card and builds the right driver **on your host**, so this single release covers the whole supported matrix:",
+              "The **NVIDIA driver installer** for TrueNAS: the MIT install scripts + the driver catalog. It does **not** ship a prebuilt driver (NVIDIA's EULA bars redistributing the proprietary userspace): the installer detects your card and builds the right driver **on your host**, so this single release covers the whole supported matrix:",
               "",
               f"- **Open drivers** (Turing+): {open_latest}",
-              f"- **Legacy branches**: `{bv('legacy-580')}` (Maxwell/Pascal/Volta), `{bv('legacy-470')}` (Kepler) — proprietary; `{bv('legacy-390')}` (Fermi), `{bv('legacy-340')}` (Tesla) — best-effort/patched",
+              f"- **Legacy branches**: `{bv('legacy-580')}` (Maxwell/Pascal/Volta), `{bv('legacy-470')}` (Kepler), proprietary modules",
+              f"- **390.x (Fermi), 340.x (Tesla)**: no catalog branch, bring a patched `.run` (see [docs/legacy-cards.md](https://github.com/{repo}/blob/main/docs/legacy-cards.md))",
               f"- **Validated in CI against**: {smoke} (full build matrix compiled green on each for this release)",
               "",
-              "Open vs proprietary modules are auto-derived per card. The TrueNAS version is **not** pinned — the build adapts to the host's running kernel, so this release works across TrueNAS versions; a kernel bump just triggers an on-host rebuild.",
+              "Open vs proprietary modules are auto-derived per card. The TrueNAS version is **not** pinned: the build adapts to the host's running kernel, so this release works across TrueNAS versions; a kernel bump just triggers an on-host rebuild.",
               "",
               f"This release starts as a pre-release. A hardware test on a TrueNAS train ({trains}) approves it for that train's boxes only; until then the one-liner keeps installing the newest release approved for each train.",
               "",
@@ -102,7 +103,7 @@ jobs:
               f"- Release: `v{run}`",
               f"- Source commit: `{sha}`",
               "",
-              "By installing you accept the [NVIDIA Linux Driver License](https://www.nvidia.com/en-us/drivers/nvidia-license/) — the build invokes the official `.run` with `--silent` on your host. **Reboot required** after install.",
+              "By installing you accept the [NVIDIA Linux Driver License](https://www.nvidia.com/en-us/drivers/nvidia-license/): the build invokes the official `.run` with `--silent` on your host. **Reboot required** after install.",
           ]
           with open("release-notes.md", "w") as f:
               f.write("\n".join(parts) + "\n")
