@@ -995,7 +995,7 @@ do_check() {
     local d
     local -a other_raws=()
     for d in /mnt/*/.config/nvidia-gpu; do
-        [ -f "${d}/nvidia.raw" ] && [ "$d" != "${PERSIST_DIR:-}" ] && other_raws+=("${d}/nvidia.raw")
+        [ -f "${d}/nvidia.raw" ] && [ "$d" != "${PERSIST_DIR%/}" ] && other_raws+=("${d}/nvidia.raw")
     done
     if [ "${#other_raws[@]}" -gt 0 ]; then
         record_warn "Custom nvidia.raw on other pools, not used by PREINIT: ${other_raws[*]}" \
