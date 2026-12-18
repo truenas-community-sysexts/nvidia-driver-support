@@ -210,3 +210,12 @@ All notable changes to `nvidia-driver-support` are documented here.
   so a flag the installer does advertise was omitted. On a busy host this dropped
   `--skip-module-load`, and the build then failed with `Kernel module load error: Operation not
   permitted` (#132). The probe now uses a shell substring match.
+- **An install on one pool no longer gets undone by an older one on another.** PREINIT took
+  the first `/mnt/*/.config/nvidia-gpu/nvidia.raw` it found, so after a reinstall to pool B,
+  pool A's older `nvidia.raw` was restored over it after every TrueNAS update. PREINIT now
+  restores the `nvidia.raw` in its own directory (the persist dir the installer registered it
+  from) and logs any other pool's copy as ignored; the `/mnt` glob is used only when the script
+  runs from outside a persist dir. `--check` checks the registered install without prompting
+  and warns about leftover copies on other pools. The uninstaller uses the registered install
+  instead of the first config directory, which could be one with no driver in it, and notes
+  leftover copies it did not touch.

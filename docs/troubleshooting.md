@@ -138,6 +138,14 @@ sudo install-nvidia-driver.sh --pool=tank
 sudo install-nvidia-driver.sh --persist-path=/mnt/tank/.config/nvidia-gpu
 ```
 
+After moving the install to another pool, the old pool still holds the earlier `nvidia.raw`.
+PREINIT only restores the one next to it, so the old copy does nothing, but `--check` and the
+PREINIT log name it until you delete it:
+
+```bash
+sudo rm /mnt/<old-pool>/.config/nvidia-gpu/nvidia.raw
+```
+
 ## Reverting everything
 
 ```bash

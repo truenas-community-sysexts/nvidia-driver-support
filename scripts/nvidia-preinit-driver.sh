@@ -53,15 +53,43 @@ REPO="truenas-community-sysexts/nvidia-driver-support"
 SYSEXT_DIR="/usr/share/truenas/sysext-extensions"
 LIVE_NVIDIA="${SYSEXT_DIR}/nvidia.raw"
 
-# Find persistent custom nvidia.raw
-PERSIST_NVIDIA=""
-for f in /mnt/*/.config/nvidia-gpu/nvidia.raw; do
-    [ -f "$f" ] && PERSIST_NVIDIA="$f" && break
-done
+# The installer registers this script from the persist dir it installed to
+# ($1), so that directory holds the custom nvidia.raw. Another pool can hold
+# an older one from an earlier install; restoring that would undo the newer
+# install after every update. The /mnt glob is only for a copy run from
+# outside a persist dir. Sets PERSIST_DIR, PERSIST_NVIDIA (empty when there
+# is none) and IGNORED (every other pool's nvidia.raw).
+select_persist_nvidia() {
+    local self_dir="$1" f
+    PERSIST_DIR=""
+    PERSIST_NVIDIA=""
+    IGNORED=()
+    if [[ "$self_dir" =~ ^/mnt/[^/]+/\.config/nvidia-gpu$ ]]; then
+        PERSIST_DIR="$self_dir"
+        [ -f "${PERSIST_DIR}/nvidia.raw" ] && PERSIST_NVIDIA="${PERSIST_DIR}/nvidia.raw"
+    else
+        for f in /mnt/*/.config/nvidia-gpu/nvidia.raw; do
+            [ -f "$f" ] && PERSIST_NVIDIA="$f" && PERSIST_DIR="${f%/nvidia.raw}" && break
+        done
+    fi
+    for f in /mnt/*/.config/nvidia-gpu/nvidia.raw; do
+        [ -f "$f" ] && [ "$f" != "$PERSIST_NVIDIA" ] && IGNORED+=("$f")
+    done
+    return 0
+}
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || true)"
+select_persist_nvidia "$SELF_DIR"
+if [ "$PERSIST_DIR" != "$SELF_DIR" ]; then
+    log "Not run from /mnt/<pool>/.config/nvidia-gpu (${SELF_DIR:-unknown}); looked for a custom nvidia.raw on every pool"
+fi
+if [ "${#IGNORED[@]}" -gt 0 ]; then
+    log "WARN: ignoring custom nvidia.raw on other pools (delete the ones you no longer use): ${IGNORED[*]}"
+fi
 
 # ── Phase 1: restore-from-backup if live differs from persistent ─────────
 if [ -z "$PERSIST_NVIDIA" ]; then
-    log "No persistent custom nvidia.raw found; nothing to restore"
+    log "No persistent custom nvidia.raw found${PERSIST_DIR:+ in ${PERSIST_DIR}}; nothing to restore"
 else
     log "Persistent custom: $PERSIST_NVIDIA"
     PERSIST_SHA=$(sha256sum "$PERSIST_NVIDIA" 2>/dev/null | awk '{print $1}')
@@ -160,9 +188,9 @@ else
         log "ERROR:   (the one-liner detects the new TrueNAS version and rebuilds the driver sysext on this host)"
         # Faster path if the build helpers are already staged from a prior install.
         PERSIST_SCRIPTS=""
-        for d in /mnt/*/.config/nvidia-gpu/scripts; do
-            [ -x "${d}/build-on-host.sh" ] && PERSIST_SCRIPTS="$d" && break
-        done
+        if [ -n "$PERSIST_DIR" ] && [ -x "${PERSIST_DIR}/scripts/build-on-host.sh" ]; then
+            PERSIST_SCRIPTS="${PERSIST_DIR}/scripts"
+        fi
         if [ -n "$PERSIST_SCRIPTS" ]; then
             log "ERROR: Or rebuild directly (skip the install-script round-trip):"
             log "ERROR:   sudo ${PERSIST_SCRIPTS}/build-on-host.sh --help"

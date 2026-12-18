@@ -55,6 +55,14 @@ for fn in build_update_filename build_update_url; do
     fi
 done
 
+# The registered-PREINIT lookup is identical in the installer and uninstaller.
+ref="$(fn_src "$S/install-nvidia-driver.sh" registered_persist_dir)"
+if [ -n "$ref" ] && [ "$(fn_src "$S/uninstall-nvidia-driver.sh" registered_persist_dir)" = "$ref" ]; then
+    pass "registered_persist_dir in uninstall-nvidia-driver.sh matches install-nvidia-driver.sh"
+else
+    fail "registered_persist_dir missing or different in uninstall-nvidia-driver.sh"
+fi
+
 eval "$(fn_src "$S/install-nvidia-driver.sh" raw_module_kernels)"
 eval "$(fn_src "$S/install-nvidia-driver.sh" stock_backup_problem)"
 eval "$(fn_src "$S/recover-stock-nvidia.sh" prepare_download_resume)"
@@ -107,6 +115,43 @@ expect "unreadable backup is stale" \
     "stale:none found" "$(stock_backup_problem "$TMP/garbage.raw")"
 expect "raw_module_kernels lists every kernel, space-separated" \
     "${OLD} ${RUNNING}" "$(raw_module_kernels "$TMP/both.raw")"
+
+# ── Several pools: the registered install wins ──
+eval "$(fn_src "$S/install-nvidia-driver.sh" registered_persist_dir)"
+MIDCLT_JSON=""
+midclt() { printf '%s\n' "$MIDCLT_JSON"; }
+MIDCLT_JSON='[{"id": 1, "command": "/mnt/other/script.sh"}, {"id": 2, "type": "COMMAND", "command": "/mnt/tank/.config/nvidia-gpu/nvidia-preinit-driver.sh", "script": null}]'
+expect "the registered PREINIT names the persist dir" \
+    "/mnt/tank/.config/nvidia-gpu" "$(registered_persist_dir)"
+MIDCLT_JSON='[{"id": 1, "command": "/mnt/tank/.config/nvidia-mig/nvidia-mig-preinit.sh"}]'
+expect "no driver PREINIT registered: no dir" "" "$(registered_persist_dir)"
+MIDCLT_JSON='not json'
+expect "unreadable middleware answer: no dir" "" "$(registered_persist_dir)"
+unset -f midclt
+
+# PREINIT's selection runs against a fake /mnt: the function text is
+# rewritten to look there.
+M="$TMP/mnt"
+eval "$(fn_src "$S/nvidia-preinit-driver.sh" select_persist_nvidia | sed "s|/mnt/|${M}/|g")"
+mkdir -p "$M/alpha/.config/nvidia-gpu" "$M/beta/.config/nvidia-gpu" "$M/gamma/.config/nvidia-gpu"
+: > "$M/alpha/.config/nvidia-gpu/nvidia.raw"
+: > "$M/beta/.config/nvidia-gpu/nvidia.raw"
+
+select_persist_nvidia "$M/beta/.config/nvidia-gpu"
+expect "PREINIT restores from its own pool, not the first one with a driver" \
+    "$M/beta/.config/nvidia-gpu/nvidia.raw|$M/alpha/.config/nvidia-gpu/nvidia.raw" \
+    "${PERSIST_NVIDIA}|${IGNORED[*]}"
+select_persist_nvidia "$M/gamma/.config/nvidia-gpu"
+expect "its own pool without nvidia.raw: restore nothing, never another pool's" \
+    "$M/gamma/.config/nvidia-gpu||$M/alpha/.config/nvidia-gpu/nvidia.raw $M/beta/.config/nvidia-gpu/nvidia.raw" \
+    "${PERSIST_DIR}|${PERSIST_NVIDIA}|${IGNORED[*]}"
+select_persist_nvidia "/root"
+expect "run from outside a persist dir: the first pool with a driver" \
+    "$M/alpha/.config/nvidia-gpu|$M/alpha/.config/nvidia-gpu/nvidia.raw|$M/beta/.config/nvidia-gpu/nvidia.raw" \
+    "${PERSIST_DIR}|${PERSIST_NVIDIA}|${IGNORED[*]}"
+rm "$M/alpha/.config/nvidia-gpu/nvidia.raw"
+select_persist_nvidia "$M/beta/.config/nvidia-gpu"
+expect "one pool: nothing ignored" "0" "${#IGNORED[@]}"
 
 # ── .update download URLs: the channel directory follows the version ──
 eval "$(fn_src "$S/build-nvidia-sysext.sh" build_update_filename)"
