@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Run `sudo install-nvidia-driver.sh --check` first — it reports sysext merge state, kernel
+Run `sudo install-nvidia-driver.sh --check` first. It reports sysext merge state, kernel
 module load, sysext-vs-runtime driver version match, the stock backup, and the PREINIT entry.
 
 ## `No release is approved for TrueNAS train <train> yet`
@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-dr
 
 ## `nvidia-smi: Driver/library version mismatch` right after install
 
-Expected — **you haven't rebooted yet**. The swap replaced the userspace libs but the old
+Expected: **you haven't rebooted yet**. The swap replaced the userspace libs but the old
 kernel module is still loaded. `sudo reboot`, then `nvidia-smi` should report the new
 version.
 
@@ -39,7 +39,8 @@ The update bumped the kernel and the bundled `nvidia.ko` no longer matches. Chec
 sudo journalctl -b -t nvidia-preinit-driver
 ```
 
-Look for `ERROR: kernel-version mismatch — running <A> but sysext bundles modules for <B>`.
+Look for the `ERROR: kernel-version mismatch` line, which names the running kernel and the
+kernel the sysext bundles modules for.
 The same update leaves the stock backup stale, so refresh it first (see
 [`nvidia-original.raw is stale`](#nvidia-originalraw-is-stale)); the installer refuses a stale
 one. Then rebuild against the new kernel:
@@ -47,13 +48,11 @@ one. Then rebuild against the new kernel:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-driver-support/main/get.sh \
   | sudo bash -s -- --rebuild
-# or, using the staged helper (no network round-trip):
-sudo /mnt/<pool>/.config/nvidia-gpu/scripts/build-on-host.sh --help
 ```
 
 ## The on-host build fails for a Fermi/Tesla card (390.x / 340.x)
 
-Fermi (`GF`) and Tesla gen 1–2 (`G8x`/`G9x`/`GT2xx`) cards have no catalog branch: their
+Fermi (`GF`) and Tesla gen 1-2 (`G8x`/`G9x`/`GT2xx`) cards have no catalog branch: their
 stock 390.x/340.x installers don't compile against TrueNAS's 6.x kernel. A detected such
 card gets no recommendation. To use one, supply a patched installer:
 
@@ -62,7 +61,7 @@ sudo install-nvidia-driver.sh --custom-run=/path/to/NVIDIA-Linux-x86_64-<VER>-no
 ```
 
 See [legacy-cards.md](legacy-cards.md#making-a-best-effort-card-work-patched-run). For
-`legacy-470` / `legacy-580` a build failure is unexpected — re-run with the build output
+`legacy-470` / `legacy-580` a build failure is unexpected. Re-run with the build output
 visible and check whether NVIDIA changed the `.run` (the CI smoke build catches most of
 these first).
 
@@ -149,7 +148,13 @@ build artifacts (keeps the stock backup). Reboot required so the stock kernel mo
 
 ## GPU not detected by the picker
 
-If `lspci` can't be parsed (unknown card, missing pci.ids), the interactive picker falls back
-to asking for a branch. Find your chip prefix manually with
-`lspci -nn -d 10de:` and pass `--branch=NAME` or `--driver=X.Y.Z` (see
-[legacy-cards.md](legacy-cards.md#finding-your-chip-prefix-manually)).
+The picker finds the card under `/sys` (vendor `0x10de`, display class), so it works without
+`lspci`; `lspci` only supplies the chip name. A card the host's PCI database doesn't name (a
+chip newer than the database) is treated as Turing or newer and defaults to the `latest` open
+driver, as the [README](../README.md#how-a-card-maps-to-a-driver) says. If it is actually a
+pre-Turing card, pick a legacy branch in the menu or pass `--branch=NAME`.
+
+The install only stops with `no card detected and no controlling terminal to prompt` when it
+finds no NVIDIA display device under `/sys` (or a Fermi/Tesla card) and has no terminal to show
+the menu on. Find your chip prefix manually with `lspci -nn -d 10de:` and pass `--branch=NAME`
+or `--driver=X.Y.Z` (see [legacy-cards.md](legacy-cards.md#finding-your-chip-prefix-manually)).

@@ -6,6 +6,12 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ### Changed
 
+- **GitHub's "Latest" is the newest release signed off on any train** (#126). A release
+  already became a full release on its first approval, on any train, but Latest only followed
+  releases approved for a stable train, so a newer release signed off on the TrueNAS 27 RC sat
+  below an older Latest. `promote.yml` now picks Latest by run number, so a late sign-off of an
+  older release never moves it backwards. Nothing selects by Latest; what a box installs is
+  unchanged.
 - **TrueNAS 27 is a stable train.** Its train in `tracked-versions.json` is now "TrueNAS 27"
   with channel `stable`, so a release opens a regular `hardware-test` issue for 27 instead of a
   `preview-hardware-test` one titled "TrueNAS 27 RC". The preview label and title stay for the
@@ -22,11 +28,11 @@ All notable changes to `nvidia-driver-support` are documented here.
 - **Releases are approved per TrueNAS train, and nothing unapproved is installed.** The new
   one-liner is `curl -fsSL .../main/get.sh | sudo bash` (uninstall: `... | sudo bash -s --
   --uninstall`). It derives the train from the TrueNAS version (the major from 26 on, so every
-  26.x including betas is `26`; major.minor before that, e.g. `25.10`), picks the newest release
-  approved for that train, and runs that release's installer (or uninstaller) with
-  `--release=<tag>`, so the tooling and catalog come from the same release. Approved means the
+  27.x including RCs is `27`; major.minor before that, e.g. `25.10`), picks the newest release
+  approved for that train, and runs that release's installer with `--release=<tag>` (or its
+  uninstaller), so the tooling and catalog come from the same release. Approved means the
   release notes carry `<!-- verified-train: <train> -->`, or it is a full release with no such
-  marker (every release from before this change, so v79 stays the release on both 25.10 and 26
+  marker (every release from before this change, so v79 stays the release on every train
   until a newer one is approved). With nothing approved for the train it stops and links the
   open hardware tests. `install-nvidia-driver.sh` run on its own applies the same rule instead
   of taking GitHub's Latest, and no longer falls back to `main` for its helpers or catalog.
@@ -37,7 +43,9 @@ All notable changes to `nvidia-driver-support` are documented here.
   approves the release for that train only (`promote.yml` adds the marker); the first approval
   also turns the pre-release into a full release and appends the changelog. GitHub's "Latest"
   now follows the newest release approved for a stable train and is cosmetic. Issues from
-  before this change (no train marker) promote exactly as before.
+  before this change (no train marker) promote exactly as before. Superseded: TrueNAS 27 is a
+  stable train with a `hardware-test` issue, and Latest is the newest release signed off on any
+  train (see the top of this file).
 - **`release.yml` no longer has the `mark_latest` input.** A full release without markers is
   approved for every train, so publishing one straight to Latest would reach every box
   untested. Every release now starts as a pre-release.
@@ -100,7 +108,7 @@ All notable changes to `nvidia-driver-support` are documented here.
   `systemd-sysext refresh`, which is correct whether or not `/usr` was re-merged meanwhile.
 - **`install-nvidia-driver.sh` now restores the GPU release it does before the swap.** To
   free the GPU the install stops GPU-bound apps (`app.stop`) and toggles `docker.config.nvidia`
-  off — but it never turned them back on, so after the swap + reboot apps came back with the
+  off, but it never turned them back on, so after the swap + reboot apps came back with the
   nvidia toggle stuck off (no GPU) and any stopped apps left down. Ported the hardened
   drain/rollback pattern from `nvidia-mig-support` (PRs #55/#63/#65):
   - **Clean finish:** re-enable the docker nvidia toggle (to its *captured prior value*, not a
@@ -144,8 +152,13 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ### Added
 
+- **Catalog refreshes say what changed** (#32). `refresh-catalog.py` writes the added and
+  dropped open drivers and the legacy-branch bumps to `--summary-file`. `check-drivers.yml` puts
+  them in the commit body and the run summary and passes them to `release.yml` as the
+  `change_summary` input, which adds a "What changed" section to the release notes and the
+  hardware-test issue (left out when the input is empty, as in a manual tooling release).
 - **Persistent build logs.** The on-host build runs in a `--rm` container, so a failed
-  cross-compile used to take its `/var/log/nvidia-installer.log` with it — leaving nothing to
+  cross-compile used to take its `/var/log/nvidia-installer.log` with it, leaving nothing to
   diagnose. Now each build writes two timestamped files to `/mnt/<pool>/.config/nvidia-gpu/logs/`:
   `build-<ts>.log` (the full container console, via `tee`) and `nvidia-installer-<ts>.log`
   (lifted out of the container on success *and* failure). Kept to the newest 3 of each; removed
@@ -155,19 +168,19 @@ All notable changes to `nvidia-driver-support` are documented here.
   build pipeline in [`nvidia-mig-support`](https://github.com/truenas-community-sysexts/nvidia-mig-support).
 - **Driver catalog + card-aware picker** (`install-nvidia-driver.sh`): detects the GPU via
   `/sys` (vendor `0x10de` + display class), names the chip via `lspci` when the host's PCI
-  database knows it, and recommends a branch — a card newer than that database (e.g. a
+  database knows it, and recommends a branch. A card newer than that database (e.g. a
   just-released Blackwell) is treated as Turing+ → latest/open. Selectors: `--branch`
   (legacy-580/470 / latest), `--driver=X.Y.Z`, `--custom-run=PATH`, `--run-url=URL`,
   `--release=v<N>`; plus `--list`, `--check`, `--dry-run`, `--kmod`. `--list` and the
   interactive picker show the full open-train matrix and each branch's module flavor.
   Run with no selector, the picker is a **numbered menu** (card-detected row
-  preselected — usually just press Enter), and for drivers that ship both kernel-module
+  preselected, so usually just press Enter), and for drivers that ship both kernel-module
   flavors (515+) it follows up with an open-vs-proprietary prompt defaulted to the
   card's recommendation. `--kmod` still overrides non-interactively.
 - **Legacy-branch support**: 470.x (Kepler) builds against modern (6.x) kernels via the
   vendored [`nvidia-470xx-linux-mainline`](https://github.com/joanbm/nvidia-470xx-linux-mainline)
   patch set (git submodule under `third_party/`); 580.x (Maxwell/Pascal/Volta) supported.
-  Fermi (390.x) and Tesla gen 1–2 (340.x) are **not** catalog branches — they don't build
+  Fermi (390.x) and Tesla gen 1-2 (340.x) are **not** catalog branches: they don't build
   against 6.x kernels unpatched; a detected such card gets no recommendation and must use a
   patched `.run` via `--custom-run` / `--run-url`.
 - **Branch-aware installer flags** in `build-nvidia-sysext.sh`: every non-essential flag is
@@ -183,16 +196,38 @@ All notable changes to `nvidia-driver-support` are documented here.
 - **CI smoke** (`build-sysext.yml`): builds the newest open trains in both open and
   proprietary flavors + the 580 branch + the patched 470, with a concurrency guard.
 - **Releases** (`release.yml`): versioned "NVIDIA driver installer `v<N>`" snapshots carrying
-  the MIT tooling + catalog (never `nvidia.raw` — NVIDIA's EULA; the driver is built on the
-  user's host). Zero-input manual dispatch.
+  the MIT tooling + catalog (never `nvidia.raw`, because of NVIDIA's EULA; the driver is built on the
+  user's host). Zero-input manual dispatch. Superseded: `release.yml` takes an optional
+  `change_summary` input, which `check-drivers.yml` fills in when it dispatches a release (see
+  the top of this file).
 - Ported `build-on-host.sh`, `nvidia-preinit-driver.sh`, `recover-stock-nvidia.sh`, and a
-  driver-only `uninstall-nvidia-driver.sh` — the uninstaller is also bundled on `PATH` inside
+  driver-only `uninstall-nvidia-driver.sh`; the uninstaller is also bundled on `PATH` inside
   the sysext (`/usr/bin/uninstall-nvidia-driver`).
 - Shares `/mnt/<pool>/.config/nvidia-gpu/` with `nvidia-mig-support`; documented as the
   driver-swap owner so MIG layers on top in its default mode.
 
 ### Fixed
 
+- **The "Open hardware tests" link finds the issues on every box.** With no approved release,
+  `get.sh` and the installer linked `preview-hardware-test` issues when the box ran a BETA or RC
+  version. A 27 RC box is on the stable 27 train, whose issues carry `hardware-test`, so the link
+  showed nothing. It now matches both labels on every box.
+- **Release notes no longer print `?` for 390.x and 340.x.** They looked up `legacy-390` and
+  `legacy-340` in the catalog, which has no such branches. The notes now say those cards have no
+  catalog branch and need a patched `.run`, with a link to `docs/legacy-cards.md`.
+- **`--check` reports a pending reboot as a warning, not a driver mismatch** (#124). Right
+  after an install, `nvidia-smi` prints "Failed to initialize NVML: Driver/library version
+  mismatch" on stdout, and `--check` took that text as the runtime driver version and failed.
+  Only a version number now counts. Otherwise `--check` compares the sysext with the loaded
+  module (`/sys/module/nvidia/version`): if the sysext has modules for the running kernel it
+  warns that a reboot is pending; if not (a TrueNAS update changed the kernel) it fails and
+  points at `--rebuild`.
+- **TrueNAS 27 RC boxes can build the driver and refresh the stock backup** (#117). TrueNAS 26
+  was renamed 27 at 27.0.0-RC.1, and `build-nvidia-sysext.sh` and `recover-stock-nvidia.sh`
+  matched only `26.*` and a fixed `TrueNAS-26-BETA` download directory. From 26 on, a BETA or RC
+  `.update` now comes from `update-public.sys.truenas.net/TrueNAS-<major>-<BETA|RC>/`. The
+  preview train became 27, so releases opened a 27 hardware test instead of one for the retired
+  26 beta train.
 - **The driver builds on TrueNAS 27 releases.** `build_update_url` had no download location for
   a 26-or-later version without a `-BETA.` or `-RC.` suffix, so on 27.0.0 and 27.0.1 the on-host
   build stopped with "Cannot build .update URL" and `recover-stock-nvidia.sh` with "no known
