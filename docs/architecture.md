@@ -134,8 +134,8 @@ versions — a kernel bump just triggers an on-host rebuild. (This is why the ol
   releases are cut by hand, since a TrueNAS/NVIDIA bump changes a release's *content* only via
   the catalog, and the tooling is version-agnostic.)
 
-Build validation lives entirely in the smoke (`build-sysext.yml`) on PRs that touch the build
-path, plus the user's on-host build — never in the release path. The smoke builds each driver
+Build validation is the smoke (`build-sysext.yml`), run on PRs that touch the build path and
+as the required first job of every release, plus the user's on-host build. The smoke builds each driver
 variant against one TrueNAS release per train (`trains[].smoke` in
 `.github/tracked-versions.json`, bumped by hand). A PR builds every variant on the first train
 and three on the others (the newest open driver, proprietary 580, patched 470), one per build

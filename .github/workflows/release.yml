@@ -87,7 +87,7 @@ jobs:
               f"- **Legacy branches**: `{bv('legacy-580')}` (Maxwell/Pascal/Volta), `{bv('legacy-470')}` (Kepler) — proprietary; `{bv('legacy-390')}` (Fermi), `{bv('legacy-340')}` (Tesla) — best-effort/patched",
               f"- **Validated in CI against**: {smoke} (full build matrix compiled green on each for this release)",
               "",
-              "Open vs proprietary modules are auto-derived per card. The TrueNAS version is **not** pinned — the build adapts to the host's running kernel (25.x / 26.x aware), so this release works across TrueNAS versions; a kernel bump just triggers an on-host rebuild.",
+              "Open vs proprietary modules are auto-derived per card. The TrueNAS version is **not** pinned — the build adapts to the host's running kernel (TrueNAS 25.10 and 27), so this release works across TrueNAS versions; a kernel bump just triggers an on-host rebuild.",
               "",
               f"This release starts as a pre-release. A hardware test on a TrueNAS train ({trains}) approves it for that train's boxes only; until then the one-liner keeps installing the newest release approved for each train.",
               "",

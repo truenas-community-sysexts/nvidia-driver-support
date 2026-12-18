@@ -16,7 +16,9 @@ All notable changes to `nvidia-driver-support` are documented here.
   `truenas` block, and the matrix is train by driver variant: 18 builds on a release, job names
   like `build 27 open-620`. A PR that touches the build runs every variant on the first train
   and three on the others (newest open, proprietary 580, patched 470). The `truenas_version`
-  dispatch input still builds one version. Release notes list each train's smoke version.
+  dispatch input still builds one version. Release notes list each train's smoke version. The
+  build's output check reads the image listing from a here-string instead of piping it into
+  `grep` under pipefail, which could fail a good build the way #132 did.
 - **Releases are approved per TrueNAS train, and nothing unapproved is installed.** The new
   one-liner is `curl -fsSL .../main/get.sh | sudo bash` (uninstall: `... | sudo bash -s --
   --uninstall`). It derives the train from the TrueNAS version (the major from 26 on, so every
