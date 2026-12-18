@@ -208,6 +208,13 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ### Fixed
 
+- **The "Open hardware tests" link finds the issues on every box.** With no approved release,
+  `get.sh` and the installer linked `preview-hardware-test` issues when the box ran a BETA or RC
+  version. A 27 RC box is on the stable 27 train, whose issues carry `hardware-test`, so the link
+  showed nothing. It now matches both labels on every box.
+- **Release notes no longer print `?` for 390.x and 340.x.** They looked up `legacy-390` and
+  `legacy-340` in the catalog, which has no such branches. The notes now say those cards have no
+  catalog branch and need a patched `.run`, with a link to `docs/legacy-cards.md`.
 - **`--check` reports a pending reboot as a warning, not a driver mismatch** (#124). Right
   after an install, `nvidia-smi` prints "Failed to initialize NVML: Driver/library version
   mismatch" on stdout, and `--check` took that text as the runtime driver version and failed.
