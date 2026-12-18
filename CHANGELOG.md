@@ -177,6 +177,12 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ### Fixed
 
+- **The driver builds on TrueNAS 27 releases.** `build_update_url` had no download location for
+  a 26-or-later version without a `-BETA.` or `-RC.` suffix, so on 27.0.0 and 27.0.1 the on-host
+  build stopped with "Cannot build .update URL" and `recover-stock-nvidia.sh` with "no known
+  download location". Those releases are on `update-public.sys.truenas.net` under
+  `TrueNAS-<major>/` (for example `TrueNAS-27/TrueNAS-27.0.1.update`, with its `.sha256`), and
+  both scripts now use that.
 - **The installer-flag probe no longer drops advertised flags under SIGPIPE.**
   `select_installer_flags` tested the `--advanced-options` output with `printf | grep -q` under
   `set -o pipefail`; when `grep -q` exits early, `printf` can get SIGPIPE and the pipeline fails,
