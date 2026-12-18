@@ -201,7 +201,9 @@ expect "no zfs dataset at /usr: no snapshot" \
 
 # The snapshot's content stands in for the mount: its root is the usr dataset.
 PRISTINE_RAW="$TMP/fresh.raw"
+MOUNT_ARGS=""
 mount() {   # mount -t zfs -o ro SNAP DIR
+    MOUNT_ARGS="$1 $2 $3 $4 $5"
     [ -n "$PRISTINE_RAW" ] || return 1
     mkdir -p "$6/share/truenas/sysext-extensions"
     cp "$PRISTINE_RAW" "$6/share/truenas/sysext-extensions/nvidia.raw"
@@ -214,6 +216,8 @@ stock_from_pristine >/dev/null
 expect "the pristine snapshot gives the stock nvidia.raw and names its source" \
     "${PRISTINE_MNT}/share/truenas/sysext-extensions/nvidia.raw|boot-pool/ROOT/25.10.9/usr@pristine|" \
     "${STOCK}|${SOURCE}|$(stock_backup_problem "$STOCK")"
+expect "the snapshot is mounted read-only" \
+    "-t zfs -o ro boot-pool/ROOT/25.10.9/usr@pristine" "$MOUNT_ARGS"
 MNT="$PRISTINE_MNT"
 unmount_pristine
 expect "the snapshot mount is removed afterwards" \
@@ -229,24 +233,33 @@ expect "no snapshot: the next source is tried" \
     "fail" "$(stock_from_pristine >/dev/null || echo fail)"
 
 # A cached .update counts only while it matches its recorded checksum.
+# try_cache reports the result and the UPDATE_FILE cached_update left, from
+# the same shell that ran it.
+try_cache() {
+    UPDATE_FILE=""
+    if cached_update >/dev/null; then echo "ok|${UPDATE_FILE}"; else echo "fail|${UPDATE_FILE}"; fi
+}
 PERSIST="$TMP/persist"
 VERSION="27.0.1"
 CACHED="${PERSIST}/cache/truenas-${VERSION}.update"
 mkdir -p "${PERSIST}/cache"
 echo "update bytes" > "$CACHED"
-UPDATE_FILE=""
-expect "a cached .update with no recorded checksum is not used" \
-    "fail|" "$(cached_update >/dev/null || echo fail)|${UPDATE_FILE}"
+expect "a cached .update with no recorded checksum is not used" "fail|" "$(try_cache)"
 printf '%s  %s\n' "$(sha256sum "$CACHED" | awk '{print $1}')" "$(basename "$CACHED")" > "${CACHED}.sha256"
-cached_update >/dev/null
-expect "a cached .update that matches its checksum is used" "$CACHED" "$UPDATE_FILE"
+expect "a cached .update that matches its checksum is used" "ok|${CACHED}" "$(try_cache)"
 echo "corrupted" > "$CACHED"
-UPDATE_FILE=""
-expect "a cached .update that no longer matches its checksum is not used" \
-    "fail|" "$(cached_update >/dev/null || echo fail)|${UPDATE_FILE}"
+expect "a cached .update that no longer matches its checksum is not used" "fail|" "$(try_cache)"
 VERSION="27.0.0"
-expect "another version's cached .update is not used" \
-    "fail" "$(cached_update >/dev/null || echo fail)"
+expect "another version's cached .update is not used" "fail|" "$(try_cache)"
+
+# A run that stops between the copy and the mv leaves no temporary backup.
+eval "$(fn_src "$S/recover-stock-nvidia.sh" restore_state)"
+PRISTINE_MNT=""
+BACKUP_TMP="${PERSIST}/nvidia-original.raw.tmp"
+echo "partial copy" > "$BACKUP_TMP"
+USR_WAS_WRITABLE=0 DOCKER_NVIDIA_DISABLED=0 restore_state
+expect "the exit trap removes a partial nvidia-original.raw.tmp" \
+    "absent|" "$([ -e "${PERSIST}/nvidia-original.raw.tmp" ] && echo present || echo absent)|${BACKUP_TMP}"
 
 echo ""
 if [ "$FAILS" -gt 0 ]; then

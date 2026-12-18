@@ -132,7 +132,8 @@ All notable changes to `nvidia-driver-support` are documented here.
   still matches its recorded `.sha256`, and the official `.update` download (about 2 GB).
   `--download` forces the download. The new backup is written to `nvidia-original.raw.tmp`,
   checked against the source's SHA256 and the running kernel, then moved into place, so a
-  failed copy never replaces a usable backup. The installer's and uninstaller's refusal
+  failed copy never replaces a usable backup; a run that stops first removes the temporary
+  file. The installer's and uninstaller's refusal
   messages and the `--check` hint say so.
 
 ### Added

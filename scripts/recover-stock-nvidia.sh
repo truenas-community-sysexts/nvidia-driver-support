@@ -17,7 +17,7 @@
 #   sudo ./recover-stock-nvidia.sh                  # stage as nvidia-original.raw
 #   sudo ./recover-stock-nvidia.sh --install        # also install over the current nvidia.raw
 #   sudo ./recover-stock-nvidia.sh --download       # skip sources 1 and 2
-#   sudo ./recover-stock-nvidia.sh --version=25.10.3.1   # that version's .update (skips 1)
+#   sudo ./recover-stock-nvidia.sh --version=25.10.3.1   # another version's .update (skips 1)
 #   sudo ./recover-stock-nvidia.sh --update-file=/path/to/preloaded.update
 #   sudo ./recover-stock-nvidia.sh --keep-workdir   # leave the ~2 GB download in place
 #   sudo ./recover-stock-nvidia.sh --pool=fast      # explicit pool (auto-detects + prompts otherwise)
@@ -60,6 +60,7 @@ USR_WAS_WRITABLE=0
 USR_DATASET=""
 DOCKER_NVIDIA_DISABLED=0
 PRISTINE_MNT=""
+BACKUP_TMP=""
 
 unmount_pristine() {
     [ -n "$PRISTINE_MNT" ] || return 0
@@ -78,6 +79,10 @@ restore_state() {
         DOCKER_NVIDIA_DISABLED=0
     fi
     unmount_pristine
+    if [ -n "$BACKUP_TMP" ]; then
+        rm -f "$BACKUP_TMP"
+        BACKUP_TMP=""
+    fi
 }
 trap restore_state EXIT INT TERM
 
@@ -207,7 +212,7 @@ cached_update() {
     echo "Using cached ${file}: no download needed."
 }
 
-RUNNING_VERSION=$(cat /etc/version 2>/dev/null | tr -d '[:space:]')
+RUNNING_VERSION=$(cat /etc/version 2>/dev/null | tr -d '[:space:]' || true)
 [ -n "$VERSION" ] || VERSION="$RUNNING_VERSION"
 [ -n "$VERSION" ] || { echo "ERROR: cannot determine TrueNAS version, pass --version=X.Y.Z" >&2; exit 1; }
 
@@ -489,15 +494,17 @@ fi
 # --- 5. Stage as nvidia-original.raw for `install-nvidia-driver.sh` ---
 #       (and for uninstall-nvidia-driver.sh to restore from later) ---
 # Through a temporary copy, so a failed or short copy never replaces a
-# usable backup.
-cp "$STOCK" "${PERSIST}/nvidia-original.raw.tmp"
-if [ "$(sha256sum "${PERSIST}/nvidia-original.raw.tmp" | awk '{print $1}')" != "$STOCK_SHA" ] \
-    || [ -n "$(stock_backup_problem "${PERSIST}/nvidia-original.raw.tmp")" ]; then
-    rm -f "${PERSIST}/nvidia-original.raw.tmp"
+# usable backup. The exit trap removes the copy if the run stops before
+# the mv (full pool, Ctrl-C).
+BACKUP_TMP="${PERSIST}/nvidia-original.raw.tmp"
+cp "$STOCK" "$BACKUP_TMP"
+if [ "$(sha256sum "$BACKUP_TMP" | awk '{print $1}')" != "$STOCK_SHA" ] \
+    || [ -n "$(stock_backup_problem "$BACKUP_TMP")" ]; then
     echo "ERROR: the copy of ${STOCK} in ${PERSIST} does not match it; ${PERSIST}/nvidia-original.raw left untouched." >&2
     exit 1
 fi
-mv -f "${PERSIST}/nvidia-original.raw.tmp" "${PERSIST}/nvidia-original.raw"
+mv -f "$BACKUP_TMP" "${PERSIST}/nvidia-original.raw"
+BACKUP_TMP=""
 echo ""
 echo "Staged: ${PERSIST}/nvidia-original.raw (from ${SOURCE})"
 
