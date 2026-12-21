@@ -208,6 +208,9 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ### Fixed
 
+- **`recover-stock-nvidia.sh` stops when `unsquashfs` is missing.** Without it the stock-backup
+  check read every backup as `stale:none found`. The installer and uninstaller already checked;
+  recovery now does too, with the installer's message.
 - **The release picker stays well under sudo's argument limit.** TrueNAS 24.10 to 25.10 turn on
   sudo's `log_subcmds`, and the sudo they ship kills any command with an argument of 4096 bytes
   or more (`sudo: argv[2] mismatch`). The picker in `get.sh` and `install-nvidia-driver.sh` went
