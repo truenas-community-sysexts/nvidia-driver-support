@@ -253,14 +253,16 @@ else:
 # from the release pages in $3. Prints its tag; explains on stderr and fails
 # when there is none.
 select_approved_release() {
-    VERSION="$1" TRAIN="$2" REPO="$REPO" python3 -c "
+    # On stdin, not in -c: sudo's log_subcmds (on in TrueNAS 24.10 to 25.10)
+    # kills any command with an argument of 4096 bytes or more.
+    VERSION="$1" TRAIN="$2" REPO="$REPO" RELEASES_FILE="$3" python3 - <<'PY'
 # BEGIN release-selection (extracted verbatim by tests/test_release_selection.py;
-# single-quoted strings only, \x60 stands for backtick, no dollar signs: this
-# code lives inside a double-quoted bash string)
+# no line may be exactly PY, which would end the heredoc)
 import sys, json, os, re
-# stdin carries one JSON array per fetched API page, concatenated.
+# RELEASES_FILE holds one JSON array per fetched API page, concatenated.
 decoder = json.JSONDecoder()
-text = sys.stdin.read()
+with open(os.environ['RELEASES_FILE'], encoding='utf-8') as f:
+    text = f.read()
 data = []
 pos = 0
 while pos < len(text):
@@ -335,7 +337,7 @@ if not candidates:
 candidates.sort(key=published, reverse=True)
 print(candidates[0]['tag_name'], end='')
 # END release-selection
-" < "$3"
+PY
 }
 
 # The release to use on this box when none is pinned with --release: the

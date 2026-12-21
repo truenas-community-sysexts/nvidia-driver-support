@@ -3,11 +3,13 @@
 get.sh and scripts/install-nvidia-driver.sh each carry a verbatim copy of the
 shared block between the BEGIN/END approved-release sentinels (both are
 self-contained curl|bash scripts). The Python between the BEGIN/END
-release-selection sentinels is extracted verbatim and run with canned GitHub
-releases JSON on stdin, exactly how the scripts run it; the shell functions
-are run under bash with stubbed commands."""
+release-selection sentinels is extracted verbatim and run as `python3 -`
+with the snippet on stdin and canned GitHub releases JSON in the file named
+by RELEASES_FILE, exactly how the scripts run it; the shell functions are
+run under bash with stubbed commands."""
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -36,11 +38,14 @@ def selection_snippet():
 
 
 def run_selection_raw(text, version, train):
-    return subprocess.run(
-        ["python3", "-c", selection_snippet()],
-        input=text, capture_output=True, text=True,
-        env={"VERSION": version, "TRAIN": train, "REPO": REPO,
-             "PATH": os.environ["PATH"]})
+    with tempfile.TemporaryDirectory() as d:
+        releases = Path(d, "releases.json")
+        releases.write_text(text, encoding="utf-8")
+        return subprocess.run(
+            ["python3", "-"], input=selection_snippet(),
+            capture_output=True, text=True,
+            env={"VERSION": version, "TRAIN": train, "REPO": REPO,
+                 "RELEASES_FILE": str(releases), "PATH": os.environ["PATH"]})
 
 
 def run_selection(releases, version, train):
@@ -265,20 +270,46 @@ class TrackedTrains(unittest.TestCase):
             self.assertEqual(train_key(t["smoke"]), t["key"], t)
 
 
-class SnippetBashSafety(unittest.TestCase):
-    def test_snippet_survives_double_quote_expansion(self):
-        # The snippet lives inside a double-quoted bash string; bash rewrites
-        # $..., backticks, and backslash-before-special before Python ever
-        # runs. The extraction tests run the raw text, so any such character
-        # would make production execute different code than the tests.
-        snip = selection_snippet()
-        self.assertNotIn("$", snip)
-        self.assertNotIn('"', snip)
-        self.assertNotIn(chr(96), snip)  # backtick
-        for i, ch in enumerate(snip):
-            if ch == "\\":
-                self.assertNotIn(snip[i + 1], "$\"\\\n" + chr(96),
-                                 f"bash-active backslash escape at offset {i}")
+def inline_programs(text):
+    """The quoted text after every `-c` in a shell script (python3 -c,
+    python3 -I -c, bash -c, ...): each is one argument to the command."""
+    for m in re.finditer(r"(?<![\w-])-c\s*([\"'])", text):
+        i = j = m.end()
+        if m.group(1) == "'":
+            j = text.index("'", i)
+        else:
+            while text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+        yield text[i:j]
+
+
+class SudoArgumentLimit(unittest.TestCase):
+    """sudo's log_subcmds, on in TrueNAS 24.10 to 25.10, kills any command
+    with a single argument of 4096 bytes or more."""
+
+    SCRIPTS = [GET_SH, *sorted((ROOT / "scripts").glob("*.sh"))]
+
+    def test_selection_runs_from_a_quoted_heredoc(self):
+        # Quoted, so bash expands nothing and production runs the exact text
+        # the other tests run.
+        for path in (GET_SH, INSTALL_SH):
+            lines = path.read_text().splitlines()
+            begin = lines.index("# BEGIN release-selection (extracted verbatim "
+                                "by tests/test_release_selection.py;")
+            end = lines.index("# END release-selection")
+            self.assertTrue(lines[begin - 1].endswith("python3 - <<'PY'"),
+                            path.name)
+            self.assertEqual(lines[end + 1], "PY", path.name)
+            self.assertNotIn("PY", lines[begin:end + 1], path.name)
+
+    def test_no_inline_program_nears_the_limit(self):
+        found = 0
+        for path in self.SCRIPTS:
+            for body in inline_programs(path.read_text()):
+                found += 1
+                self.assertLessEqual(len(body.encode()), 2048,
+                                     f"{path.name}: {body[:60]!r}")
+        self.assertGreater(found, 0)
 
 
 if __name__ == "__main__":
