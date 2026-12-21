@@ -208,6 +208,12 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ### Fixed
 
+- **The release picker stays well under sudo's argument limit.** TrueNAS 24.10 to 25.10 turn on
+  sudo's `log_subcmds`, and the sudo they ship kills any command with an argument of 4096 bytes
+  or more (`sudo: argv[2] mismatch`). The picker in `get.sh` and `install-nvidia-driver.sh` went
+  to `python3 -c` as one argument 28 bytes under that limit. It now runs as `python3 -` from a
+  quoted heredoc and reads the release pages from the file named by `RELEASES_FILE`. A test holds
+  every inline `-c` program in the scripts under 2048 bytes.
 - **The "Open hardware tests" link finds the issues on every box.** With no approved release,
   `get.sh` and the installer linked `preview-hardware-test` issues when the box ran a BETA or RC
   version. A 27 RC box is on the stable 27 train, whose issues carry `hardware-test`, so the link
