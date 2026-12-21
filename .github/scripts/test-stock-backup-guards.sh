@@ -55,6 +55,16 @@ for fn in build_update_filename build_update_url; do
     fi
 done
 
+# Without unsquashfs, stock_backup_problem reports any backup as "stale:none
+# found", so every script that uses it stops first when unsquashfs is missing.
+for f in install-nvidia-driver.sh uninstall-nvidia-driver.sh recover-stock-nvidia.sh; do
+    if grep -q 'command -v unsquashfs' "$S/$f"; then
+        pass "$f checks for unsquashfs"
+    else
+        fail "$f never checks for unsquashfs"
+    fi
+done
+
 eval "$(fn_src "$S/install-nvidia-driver.sh" raw_module_kernels)"
 eval "$(fn_src "$S/install-nvidia-driver.sh" stock_backup_problem)"
 eval "$(fn_src "$S/recover-stock-nvidia.sh" prepare_download_resume)"

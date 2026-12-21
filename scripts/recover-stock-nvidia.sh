@@ -42,6 +42,7 @@ if [ "$(id -u 2>/dev/null)" != "0" ]; then
     echo "ERROR: must run as root" >&2
     exit 1
 fi
+command -v unsquashfs >/dev/null 2>&1 || { echo "ERROR: unsquashfs not found (squashfs-tools)" >&2; exit 1; }
 
 # Track mutations so the trap can undo them if we die mid-install (failure
 # under set -e, or a SIGTERM/SIGINT). Without this, an abort between
