@@ -57,17 +57,23 @@ the only behavioral change here is the branch-aware installer flag selection (st
 
 On TrueNAS a sysext-shipped `WantedBy` symlink isn't reliably honored at boot, so this repo
 registers a middleware PREINIT entry (`midclt initshutdownscript`) running
-[`nvidia-preinit-driver.sh`](../scripts/nvidia-preinit-driver.sh) before Docker:
+[`nvidia-preinit-driver.sh`](../scripts/nvidia-preinit-driver.sh):
 
 ```text
 TrueNAS boot → systemd-sysext merges nvidia.raw
             → PREINIT: nvidia-preinit-driver.sh
                  ├─ compare SHA of live nvidia.raw vs persistent custom
                  ├─ if differ (TrueNAS update wiped /usr):
-                 │     unmerge → zfs writable → cp custom → readonly → re-merge
+                 │     ├─ custom built for another kernel, live fits: keep the live one
+                 │     └─ else unmerge → zfs writable → cp custom → readonly → re-merge
                  └─ log any kernel-version mismatch (bundled .ko vs running kernel)
-            → docker.service starts
 ```
+
+Docker does not wait for PREINIT: the middleware starts it on its `system.ready` event, which
+can come while PREINIT entries still run. While the sysext is unmerged,
+`/usr/bin/nvidia-container-runtime` is gone, and containers that start in that moment fail and
+stay down. That is why PREINIT never swaps in a driver that cannot load on the running kernel.
+After an update that kept the kernel it does restore, so that one boot still has the window.
 
 This is the **only** PREINIT this repo registers. If you also run `nvidia-mig-support`
 (default mode), it registers its own independent MIG-service PREINIT; order doesn't matter.

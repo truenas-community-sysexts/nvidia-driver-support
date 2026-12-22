@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
 # TrueNAS PREINIT for the custom-driver sysext path.
 #
-# Two responsibilities, both must run before Docker starts:
+# Two responsibilities:
 #   1. Survive TrueNAS updates. /usr gets replaced on update, which wipes
 #      our custom nvidia.raw and restores stock. Compare SHAs between live
-#      and persistent backup; if they differ, restore the custom.
+#      and persistent backup; if they differ, restore the custom, unless it
+#      was built for another kernel and the live driver fits this one.
 #   2. Detect kernel-version mismatch. TrueNAS updates often bump the
 #      kernel; our bundled nvidia.ko targets a specific kernel and will
 #      simply not load against a different one. Surface the mismatch
-#      loudly in syslog with a pointer at the release page so the user
-#      doesn't end up debugging "nvidia-smi reports no devices" via
-#      strace.
+#      loudly in syslog with the rebuild command so the user doesn't end
+#      up debugging "nvidia-smi reports no devices" via strace.
+#
+# Docker does NOT wait for this script: TrueNAS starts it on its system.ready
+# event, which can come while PREINIT entries still run. A restore unmerges
+# the sysext for a moment, and with it /usr/bin/nvidia-container-runtime,
+# Docker's default runtime on a box with GPU support enabled; containers that
+# start in that moment fail and stay down. So never restore a driver that
+# cannot work on this boot anyway.
 #
 # This is the only PREINIT this repo registers — it owns the custom driver
 # swap. If nvidia-mig-support is also installed (MIG layered on top of this
@@ -47,6 +54,46 @@ restore_usr_readonly() {
 }
 trap restore_usr_readonly EXIT INT TERM
 
+# Kernel versions a sysext image ships modules for (usr/lib/modules/<kver>/),
+# space-separated. Empty when it ships none or cannot be read. A verbatim copy
+# of the function in install-nvidia-driver.sh; test-stock-backup-guards.sh
+# checks they match.
+raw_module_kernels() {
+    unsquashfs -l "$1" 'usr/lib/modules/*' 2>/dev/null \
+        | sed -nE 's|^[^/]*/usr/lib/modules/([^/]+)/.*|\1|p' \
+        | sort -u | paste -sd ' ' - || true
+}
+
+# True when the live image ($1) has modules for the running kernel and the
+# custom one ($2) only has modules for others: a TrueNAS update changed the
+# kernel. The stock driver works on this boot and the custom one cannot.
+# An image that cannot be read never counts, so the restore goes ahead.
+live_fits_custom_does_not() {
+    local kver live custom
+    kver=$(uname -r)
+    live=$(raw_module_kernels "$1")
+    custom=$(raw_module_kernels "$2")
+    [ -n "$custom" ] || return 1
+    case " ${custom} " in *" ${kver} "*) return 1 ;; esac
+    case " ${live} " in *" ${kver} "*) return 0 ;; esac
+    return 1
+}
+
+log_rebuild_hint() {
+    local d
+    log "ERROR: TrueNAS was likely updated to a new kernel. Rebuild nvidia.raw against $(uname -r):"
+    log "ERROR:   curl -fsSL https://raw.githubusercontent.com/${REPO}/main/get.sh | sudo bash -s -- --rebuild"
+    log "ERROR:   (the one-liner detects the new TrueNAS version and rebuilds the driver sysext on this host)"
+    # Faster path if the build helpers are already staged from a prior install.
+    for d in /mnt/*/.config/nvidia-gpu/scripts; do
+        if [ -x "${d}/build-on-host.sh" ]; then
+            log "ERROR: Or rebuild directly (skip the install-script round-trip):"
+            log "ERROR:   sudo ${d}/build-on-host.sh --help"
+            break
+        fi
+    done
+}
+
 log "Starting (boot: $(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown))"
 
 REPO="truenas-community-sysexts/nvidia-driver-support"
@@ -60,6 +107,7 @@ for f in /mnt/*/.config/nvidia-gpu/nvidia.raw; do
 done
 
 # ── Phase 1: restore-from-backup if live differs from persistent ─────────
+KEPT_LIVE=false
 if [ -z "$PERSIST_NVIDIA" ]; then
     log "No persistent custom nvidia.raw found; nothing to restore"
 else
@@ -77,6 +125,9 @@ else
     elif [ "$LIVE_SHA" = "$PERSIST_SHA" ]; then
         log "Live nvidia.raw matches persistent custom; no restore needed"
         NEED_RESTORE=false
+    elif live_fits_custom_does_not "$LIVE_NVIDIA" "$PERSIST_NVIDIA"; then
+        NEED_RESTORE=false
+        KEPT_LIVE=true
     else
         log "Live nvidia.raw differs from custom (likely after TrueNAS update); restoring"
         log "  live SHA:    $LIVE_SHA"
@@ -136,7 +187,11 @@ RUNNING_KO=""
 if [ -d "$RUNNING_KO_DIR" ]; then
     RUNNING_KO=$(find "$RUNNING_KO_DIR" -name 'nvidia.ko*' -type f -print 2>/dev/null | head -1)
 fi
-if [ -n "$RUNNING_KO" ]; then
+if $KEPT_LIVE; then
+    log "ERROR: kernel-version mismatch: running ${RUNNING_KVER} but the custom nvidia.raw has modules for $(raw_module_kernels "$PERSIST_NVIDIA")"
+    log "ERROR: Not restored; the TrueNAS stock driver stays active, so GPU apps keep working on it until the rebuild"
+    log_rebuild_hint
+elif [ -n "$RUNNING_KO" ]; then
     log "Kernel-module path matches running kernel ${RUNNING_KVER} (${RUNNING_KO})"
 else
     # Scan /usr/lib/modules/ for any nvidia.ko in a different kernel
@@ -155,18 +210,7 @@ else
     done
     if [ -n "$SYSEXT_KVER" ]; then
         log "ERROR: kernel-version mismatch — running ${RUNNING_KVER} but sysext bundles modules for ${SYSEXT_KVER}"
-        log "ERROR: TrueNAS was likely updated to a new kernel. Rebuild nvidia.raw against ${RUNNING_KVER}:"
-        log "ERROR:   curl -fsSL https://raw.githubusercontent.com/${REPO}/main/get.sh | sudo bash -s -- --rebuild"
-        log "ERROR:   (the one-liner detects the new TrueNAS version and rebuilds the driver sysext on this host)"
-        # Faster path if the build helpers are already staged from a prior install.
-        PERSIST_SCRIPTS=""
-        for d in /mnt/*/.config/nvidia-gpu/scripts; do
-            [ -x "${d}/build-on-host.sh" ] && PERSIST_SCRIPTS="$d" && break
-        done
-        if [ -n "$PERSIST_SCRIPTS" ]; then
-            log "ERROR: Or rebuild directly (skip the install-script round-trip):"
-            log "ERROR:   sudo ${PERSIST_SCRIPTS}/build-on-host.sh --help"
-        fi
+        log_rebuild_hint
     else
         log "WARNING: nvidia.ko not found anywhere under ${RUNNING_KO_DIR}/ and no other kernel-version directory has one either"
         log "WARNING: the sysext may not be merged, or the build is broken — check 'systemd-sysext status'"

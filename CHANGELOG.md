@@ -254,3 +254,11 @@ All notable changes to `nvidia-driver-support` are documented here.
   so a flag the installer does advertise was omitted. On a busy host this dropped
   `--skip-module-load`, and the build then failed with `Kernel module load error: Operation not
   permitted` (#132). The probe now uses a shell substring match.
+- **Apps no longer stay down after a TrueNAS update that changed the kernel.** On the first boot
+  after such an update, PREINIT put the custom driver back even though it could not load on the
+  new kernel. The swap unmerges the sysext for a moment, and with it
+  `/usr/bin/nvidia-container-runtime`; Docker does not wait for PREINIT, so containers starting
+  just then failed with "no such file or directory" and stayed down (seen going from 27.0.0-RC.1
+  to 27.0.1). PREINIT now leaves the stock driver active when the custom one has no modules for
+  the running kernel and the stock one does, so GPU apps keep working on it until the rebuild.
+  `--check` fails and points at `--rebuild` in that state.
