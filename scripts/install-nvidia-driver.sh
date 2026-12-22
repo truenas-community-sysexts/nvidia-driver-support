@@ -920,6 +920,12 @@ do_check() {
     if [ -n "$sysext_drv" ] && [ -n "$runtime_drv" ]; then
         if [ "$sysext_drv" = "$runtime_drv" ]; then
             record_pass "Driver versions match: sysext=${sysext_drv}, runtime=${runtime_drv}"
+        elif [ "$runtime_drv" = "$loaded_drv" ] \
+            && [[ " $(raw_module_kernels "$LIVE_NVIDIA") " == *" $(uname -r) "* ]]; then
+            # First boot after a TrueNAS update: PREINIT put the custom driver
+            # in place on disk and left the stock one running.
+            record_warn "Reboot pending: ${sysext_drv} is in place, ${runtime_drv} still runs" \
+                "reboot to switch to ${sysext_drv}"
         else
             record_fail "Driver mismatch: sysext=${sysext_drv} but runtime=${runtime_drv}" \
                 "reboot to load the new kernel module from the sysext"
