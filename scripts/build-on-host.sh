@@ -131,6 +131,14 @@ if ! docker info >/dev/null 2>&1; then
     docker info >/dev/null 2>&1 || die "docker did not become ready within 30s"
 fi
 
+INNER_FILE=""
+remove_inner_script() {
+    if [ -n "$INNER_FILE" ]; then
+        rm -f -- "$INNER_FILE" || { warn "could not remove inner build script: $INNER_FILE"; return 1; }
+        INNER_FILE=""
+    fi
+}
+
 restore_docker_state() {
     # Signal traps pass an explicit code (130/143) so a signal never exits 0.
     local rc=${1:-$?}
@@ -138,6 +146,9 @@ restore_docker_state() {
     # so it runs exactly once, and ignore further signals while restoring.
     trap '' INT TERM
     trap - EXIT
+    if ! remove_inner_script; then
+        [ "$rc" -ne 0 ] || rc=1
+    fi
     if ! $DOCKER_WAS_RUNNING; then
         info "stopping docker daemon (was stopped before this build)"
         systemctl stop docker 2>/dev/null || warn "failed to stop docker"
@@ -272,6 +283,10 @@ fi
 EOF
 )
 
+INNER_FILE=$(mktemp "${CACHE_DIR}/build-inner.XXXXXX") || die "could not create inner build script"
+builtin printf '%s\n' "$INNER_SCRIPT" >"$INNER_FILE" || die "could not write inner build script"
+chmod 0700 "$INNER_FILE" || die "could not secure inner build script"
+
 # The 470 legacy build patches the driver source with the
 # nvidia-470xx-linux-mainline set, which build-nvidia-sysext.sh looks for at
 # ../third_party relative to itself. Mount a host copy when there is one next
@@ -301,6 +316,7 @@ fi
 # (not $?) is docker's exit — $? would be tee's. Captured with set +e so the
 # log relocation + prune below run on failure too, before we die.
 set +e
+# Keep the generated script out of argv for affected sudo log_subcmds hosts.
 docker run --rm \
     -v "${SCRIPTS_DIR}:/work/scripts:ro" \
     -v "${CACHE_DIR}:/work/cache" \
@@ -308,9 +324,12 @@ docker run --rm \
     "${EXTRA_MOUNTS[@]}" \
     -e DEBIAN_FRONTEND=noninteractive \
     "$DOCKER_IMAGE" \
-    bash -c "$INNER_SCRIPT" 2>&1 | tee "$BUILD_LOG"
+    bash "/work/cache/$(basename "$INNER_FILE")" 2>&1 | tee "$BUILD_LOG"
 BUILD_RC=${PIPESTATUS[0]}
 set -e
+if ! remove_inner_script; then
+    [ "$BUILD_RC" -ne 0 ] || BUILD_RC=1
+fi
 
 # build-nvidia-sysext.sh dropped the installer log into the bind-mounted out
 # dir (survives --rm). Move it into logs/ with a matching timestamp, whether
