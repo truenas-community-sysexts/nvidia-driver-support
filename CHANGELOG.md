@@ -4,6 +4,10 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- On-host builds run the generated container script from a unique cache file instead of a command argument, avoiding sudo's argument-size limit as the script grows. The file is removed after the build and on handled interrupts, while preserving Docker-state restoration and build failures.
+
 ### Changed
 
 - **GitHub's "Latest" is the newest release signed off on any train** (#126). A release
