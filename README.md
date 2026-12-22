@@ -123,7 +123,7 @@ curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-dr
 
 ## After a TrueNAS update
 
-The PREINIT restores your custom driver automatically when an update wipes `/usr`. If the update **bumped the kernel**, the bundled `nvidia.ko` no longer matches: `journalctl -b -t nvidia-preinit-driver` logs a loud kernel-mismatch error. Re-run the install one-liner to rebuild against the new kernel:
+The PREINIT restores your custom driver automatically when an update wipes `/usr`. If the update **bumped the kernel**, the custom driver cannot load, so the PREINIT leaves the TrueNAS stock driver active and GPU apps run on that until you rebuild; `journalctl -b -t nvidia-preinit-driver` logs a kernel-mismatch error and `--check` fails with the same message. Re-run the install one-liner to rebuild against the new kernel:
 
 ```bash
 curl -fsSL .../main/get.sh | sudo bash -s -- --rebuild

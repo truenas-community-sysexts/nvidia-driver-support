@@ -33,7 +33,11 @@ final message lists them. Start each one from the Apps UI or with
 
 ## `nvidia-smi: NVIDIA-SMI couldn't find any device` after a TrueNAS update
 
-The update bumped the kernel and the bundled `nvidia.ko` no longer matches. Check:
+The update bumped the kernel and the bundled `nvidia.ko` no longer matches. Newer releases
+leave the TrueNAS stock driver active in this case, so `nvidia-smi` works but shows the stock
+version, and `--check` fails with "Custom driver was built for kernel ...". With older ones the
+custom driver is put back anyway, `nvidia-smi` fails, and containers can stay down with
+`nvidia-container-runtime: no such file or directory`; start those again from the Apps UI. Check:
 
 ```bash
 sudo journalctl -b -t nvidia-preinit-driver

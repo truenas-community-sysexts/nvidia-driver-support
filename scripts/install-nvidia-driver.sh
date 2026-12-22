@@ -959,6 +959,14 @@ do_check() {
     fi
     if [ -n "${PERSIST_DIR:-}" ] && [ -f "${PERSIST_DIR}/nvidia.raw" ]; then
         record_pass "Custom-driver backup ${PERSIST_DIR}/nvidia.raw present"
+        # After a TrueNAS update that changed the kernel, PREINIT leaves the
+        # stock driver active, and every check above passes on that one.
+        local custom_kernels
+        custom_kernels=$(raw_module_kernels "${PERSIST_DIR}/nvidia.raw")
+        if [ -n "$custom_kernels" ] && [[ " ${custom_kernels} " != *" $(uname -r) "* ]]; then
+            record_fail "Custom driver was built for kernel ${custom_kernels}, not the running $(uname -r)" \
+                "TrueNAS changed the kernel; rebuild the driver: curl -fsSL ${RAW_BASE}/get.sh | sudo bash -s -- --rebuild"
+        fi
     elif [ -n "${PERSIST_DIR:-}" ]; then
         record_fail "Custom-driver backup ${PERSIST_DIR}/nvidia.raw missing" "re-run install"
     fi

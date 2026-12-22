@@ -44,6 +44,12 @@ for fn in raw_module_kernels stock_backup_problem; do
     done
 done
 
+if [ "$(fn_src "$S/nvidia-preinit-driver.sh" raw_module_kernels)" = "$(fn_src "$S/install-nvidia-driver.sh" raw_module_kernels)" ]; then
+    pass "raw_module_kernels in nvidia-preinit-driver.sh matches install-nvidia-driver.sh"
+else
+    fail "raw_module_kernels in nvidia-preinit-driver.sh differs from install-nvidia-driver.sh"
+fi
+
 # The .update URL helpers are identical in the builder and the recovery script.
 for fn in build_update_filename build_update_url; do
     ref="$(fn_src "$S/build-nvidia-sysext.sh" "$fn")"
@@ -117,6 +123,51 @@ expect "unreadable backup is stale" \
     "stale:none found" "$(stock_backup_problem "$TMP/garbage.raw")"
 expect "raw_module_kernels lists every kernel, space-separated" \
     "${OLD} ${RUNNING}" "$(raw_module_kernels "$TMP/both.raw")"
+
+# ── PREINIT after a TrueNAS update: restore the custom driver or keep stock ──
+eval "$(fn_src "$S/nvidia-preinit-driver.sh" live_fits_custom_does_not)"
+keep() { if live_fits_custom_does_not "$1" "$2"; then echo keep; else echo restore; fi; }
+expect "new kernel, custom built for the old one: keep the stock driver" \
+    "keep" "$(keep "$TMP/fresh.raw" "$TMP/stale.raw")"
+expect "same kernel: restore the custom driver" \
+    "restore" "$(keep "$TMP/fresh.raw" "$TMP/both.raw")"
+expect "neither fits the running kernel: restore" \
+    "restore" "$(keep "$TMP/debug-only.raw" "$TMP/stale.raw")"
+expect "unreadable custom image: restore as before" \
+    "restore" "$(keep "$TMP/fresh.raw" "$TMP/garbage.raw")"
+expect "missing live image: restore" \
+    "restore" "$(keep "$TMP/does-not-exist.raw" "$TMP/stale.raw")"
+
+# The whole PREINIT script, with its paths moved under TMP and every command
+# that would touch the system recorded instead of run.
+run_preinit() {   # $1=live image $2=custom image; prints the recorded calls
+    local r="$TMP/root"
+    rm -rf "$r"
+    mkdir -p "$r/bin" "$r/live" "$r/mnt/tank/.config/nvidia-gpu" "$r/etc" "$r/modules"
+    cp "$1" "$r/live/nvidia.raw"
+    cp "$2" "$r/mnt/tank/.config/nvidia-gpu/nvidia.raw"
+    printf '#!/bin/sh\necho "%s"\n' "$RUNNING" > "$r/bin/uname"
+    printf '#!/bin/sh\necho "zfs $*" >> "%s/calls"\necho pool/usr\n' "$r" > "$r/bin/zfs"
+    printf '#!/bin/sh\necho "systemd-sysext $*" >> "%s/calls"\n' "$r" > "$r/bin/systemd-sysext"
+    printf '#!/bin/sh\nexit 0\n' | tee "$r/bin/systemctl" > "$r/bin/logger"
+    chmod +x "$r"/bin/*
+    : > "$r/calls"
+    sed -e "s|/usr/share/truenas/sysext-extensions|$r/live|" -e "s|/mnt/|$r/mnt/|g" \
+        -e "s|/etc/extensions|$r/etc/extensions|g" \
+        -e "s|\"/usr/lib/modules/|\"$r/modules/|" -e "s|in /usr/lib/modules/|in $r/modules/|" \
+        "$S/nvidia-preinit-driver.sh" > "$r/preinit.sh"
+    PATH="$r/bin:$PATH" bash "$r/preinit.sh" > "$r/log"
+}
+run_preinit "$TMP/fresh.raw" "$TMP/stale.raw"
+expect "PREINIT on a new kernel never touches the merged sysext or /usr" \
+    "" "$(cat "$TMP/root/calls")"
+expect "PREINIT on a new kernel leaves the live driver as it was" \
+    "same" "$(cmp -s "$TMP/fresh.raw" "$TMP/root/live/nvidia.raw" && echo same || echo changed)"
+expect "PREINIT on a new kernel logs the rebuild command" \
+    "1" "$(grep -c -- 'ERROR:.*get.sh | sudo bash -s -- --rebuild' "$TMP/root/log")"
+run_preinit "$TMP/fresh.raw" "$TMP/both.raw"
+expect "PREINIT on the same kernel restores the custom driver" \
+    "same" "$(cmp -s "$TMP/both.raw" "$TMP/root/live/nvidia.raw" && echo same || echo changed)"
 
 # ── .update download URLs: the channel directory follows the version ──
 eval "$(fn_src "$S/build-nvidia-sysext.sh" build_update_filename)"
