@@ -71,8 +71,9 @@ TrueNAS boot → systemd-sysext merges nvidia.raw
                  └─ log any kernel-version mismatch (bundled .ko vs running kernel)
 ```
 
-Docker does not wait for PREINIT: the middleware starts it on its `system.ready` event, which
-can come while PREINIT entries still run. While the sysext is unmerged,
+TrueNAS does not make Docker wait for PREINIT: the middleware starts it on its `system.ready`
+event, which can come while PREINIT entries still run. PREINIT adds a wait of at most 60 seconds
+(a drop-in in `/run/systemd/system/docker.service.d/`), so Docker can still start first. While the sysext is unmerged,
 `/usr/bin/nvidia-container-runtime` is gone, and containers that start in that moment fail and
 stay down. That is why PREINIT never swaps a live driver that fits the running kernel. The stock kernel
 module is loaded by then too, so the custom userspace would not work on that boot anyway.

@@ -160,6 +160,7 @@ run_preinit() {   # $1=live image $2=custom image; prints the recorded calls
     : > "$r/calls"
     sed -e "s|/usr/share/truenas/sysext-extensions|$r/live|" -e "s|/mnt/|$r/mnt/|g" \
         -e "s|/etc/extensions|$r/etc/extensions|g" \
+        -e "s|/run/systemd/system|$r/run|g" \
         -e "s|\"/usr/lib/modules/|\"$r/modules/|" -e "s|in /usr/lib/modules/|in $r/modules/|" \
         "$S/nvidia-preinit-driver.sh" > "$r/preinit.sh"
     PATH="$r/bin:$PATH" bash "$r/preinit.sh" > "$r/log"
