@@ -149,6 +149,12 @@ run_preinit() {   # $1=live image $2=custom image; prints the recorded calls
     printf '#!/bin/sh\necho "%s"\n' "$RUNNING" > "$r/bin/uname"
     printf '#!/bin/sh\necho "zfs $*" >> "%s/calls"\necho pool/usr\n' "$r" > "$r/bin/zfs"
     printf '#!/bin/sh\necho "systemd-sysext $*" >> "%s/calls"\n' "$r" > "$r/bin/systemd-sysext"
+    # systemd-run records its call; a second script plays the queued unit.
+    printf '#!/bin/sh\necho "systemd-run $*" >> "%s/calls"\nexit ${FAKE_QUEUE_RC:-0}\n' "$r" > "$r/bin/systemd-run"
+    # /usr: a ZFS dataset with the merged-sysext overlay on top until umount.
+    : > "$r/overlay"
+    printf '#!/bin/sh\ncase "$*" in *SOURCE*) echo pool/usr;; *) echo zfs; [ -e "%s/overlay" ] && echo overlay;; esac\nexit 0\n' "$r" > "$r/bin/findmnt"
+    printf '#!/bin/sh\necho "umount $*" >> "%s/calls"\n[ -n "${FAKE_UMOUNT_FAIL:-}" ] && exit 1\nrm -f "%s/overlay"\n' "$r" "$r" > "$r/bin/umount"
     printf '#!/bin/sh\nexit 0\n' | tee "$r/bin/systemctl" > "$r/bin/logger"
     chmod +x "$r"/bin/*
     : > "$r/calls"
@@ -165,9 +171,38 @@ expect "PREINIT on a new kernel leaves the live driver as it was" \
     "same" "$(cmp -s "$TMP/fresh.raw" "$TMP/root/live/nvidia.raw" && echo same || echo changed)"
 expect "PREINIT on a new kernel logs the rebuild command" \
     "1" "$(grep -c -- 'ERROR:.*get.sh | sudo bash -s -- --rebuild' "$TMP/root/log")"
+
+# Same kernel: nothing changes during PREINIT, the swap is queued for after it.
+live_is() { if cmp -s "$1" "$TMP/root/live/nvidia.raw"; then echo same; else echo changed; fi; }
+run_stage() {
+    : > "$TMP/root/calls"
+    PATH="$TMP/root/bin:$PATH" bash "$TMP/root/preinit.sh" --stage "$TMP/root/mnt/tank/.config/nvidia-gpu/nvidia.raw" > "$TMP/root/log"
+}
 run_preinit "$TMP/fresh.raw" "$TMP/both.raw"
-expect "PREINIT on the same kernel restores the custom driver" \
-    "same" "$(cmp -s "$TMP/both.raw" "$TMP/root/live/nvidia.raw" && echo same || echo changed)"
+expect "PREINIT on the same kernel leaves the live driver merged" \
+    "same" "$(live_is "$TMP/fresh.raw")"
+expect "PREINIT on the same kernel only queues the stage unit" \
+    "1|0" "$(grep -c '^systemd-run .*After=ix-preinit.service.* --stage ' "$TMP/root/calls")|$(grep -vc '^systemd-run ' "$TMP/root/calls")"
+run_stage
+expect "stage puts the custom driver in place" "same" "$(live_is "$TMP/both.raw")"
+expect "stage never unmerges, and /usr is read-only again" \
+    "umount -l /usr;zfs set readonly=off pool/usr;zfs set readonly=on pool/usr;" "$(tr '\n' ';' < "$TMP/root/calls")"
+expect "stage asks for a reboot" "1" "$(grep -c 'WARN:.*REBOOT' "$TMP/root/log")"
+
+run_preinit "$TMP/fresh.raw" "$TMP/both.raw"
+FAKE_UMOUNT_FAIL=1 run_stage
+expect "stage writes nothing while the overlay is still on /usr" \
+    "same|umount -l /usr;" "$(live_is "$TMP/fresh.raw")|$(tr '\n' ';' < "$TMP/root/calls")"
+
+FAKE_QUEUE_RC=1 run_preinit "$TMP/fresh.raw" "$TMP/both.raw"
+expect "a stage unit that cannot be queued is logged, stock stays" \
+    "same|1" "$(live_is "$TMP/fresh.raw")|$(grep -c 'ERROR: could not queue' "$TMP/root/log")"
+
+run_preinit "$TMP/stale.raw" "$TMP/both.raw"
+expect "a live driver that does not fit the kernel is replaced right away" \
+    "same|1" "$(live_is "$TMP/both.raw")|$(grep -c '^systemd-sysext merge' "$TMP/root/calls")"
+run_preinit "$TMP/both.raw" "$TMP/both.raw"
+expect "nothing to do when the custom driver is already live" "" "$(cat "$TMP/root/calls")"
 
 # ── .update download URLs: the channel directory follows the version ──
 eval "$(fn_src "$S/build-nvidia-sysext.sh" build_update_filename)"

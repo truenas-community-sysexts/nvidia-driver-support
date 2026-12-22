@@ -262,3 +262,8 @@ All notable changes to `nvidia-driver-support` are documented here.
   to 27.0.1). PREINIT now leaves the stock driver active when the custom one has no modules for
   the running kernel and the stock one does, so GPU apps keep working on it until the rebuild.
   `--check` fails and points at `--rebuild` in that state.
+- **Apps no longer stay down after a TrueNAS update that kept the kernel** (#164). PREINIT still
+  swapped the custom driver in on the first boot, with the same short gap as above. The stock
+  kernel module was already loaded, so the GPU needed a second reboot anyway. PREINIT now leaves
+  the stock driver running for that boot and replaces the image on disk without unmerging
+  anything; the next reboot switches to the custom driver. `--check` warns "Reboot pending".

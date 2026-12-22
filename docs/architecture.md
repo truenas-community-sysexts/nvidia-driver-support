@@ -64,16 +64,24 @@ TrueNAS boot → systemd-sysext merges nvidia.raw
             → PREINIT: nvidia-preinit-driver.sh
                  ├─ compare SHA of live nvidia.raw vs persistent custom
                  ├─ if differ (TrueNAS update wiped /usr):
-                 │     ├─ custom built for another kernel, live fits: keep the live one
-                 │     └─ else unmerge → zfs writable → cp custom → readonly → re-merge
+                 │     ├─ live does not fit the running kernel:
+                 │     │     unmerge → zfs writable → cp custom → readonly → re-merge
+                 │     ├─ custom built for another kernel: keep the live one, log the rebuild
+                 │     └─ both fit: keep the live one, queue nvidia-driver-stage.service
                  └─ log any kernel-version mismatch (bundled .ko vs running kernel)
 ```
 
 Docker does not wait for PREINIT: the middleware starts it on its `system.ready` event, which
 can come while PREINIT entries still run. While the sysext is unmerged,
 `/usr/bin/nvidia-container-runtime` is gone, and containers that start in that moment fail and
-stay down. That is why PREINIT never swaps in a driver that cannot load on the running kernel.
-After an update that kept the kernel it does restore, so that one boot still has the window.
+stay down. That is why PREINIT never swaps a live driver that fits the running kernel. The stock kernel
+module is loaded by then too, so the custom userspace would not work on that boot anyway.
+
+After an update that kept the kernel, the stock driver runs for one more boot.
+`nvidia-driver-stage.service`, a transient unit, starts once every PREINIT entry is done
+(`After=ix-preinit.service`; others refresh the sysexts and would pick the new image up early).
+In its own mount namespace it takes the sysext overlay off `/usr` and replaces `nvidia.raw` on
+the ZFS dataset below, so nothing changes for the running system. The next boot merges it.
 
 This is the **only** PREINIT this repo registers. If you also run `nvidia-mig-support`
 (default mode), it registers its own independent MIG-service PREINIT; order doesn't matter.
