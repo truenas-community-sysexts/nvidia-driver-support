@@ -162,3 +162,18 @@ The install only stops with `no card detected and no controlling terminal to pro
 finds no NVIDIA display device under `/sys` (or a Fermi/Tesla card) and has no terminal to show
 the menu on. Find your chip prefix manually with `lspci -nn -d 10de:` and pass `--branch=NAME`
 or `--driver=X.Y.Z` (see [legacy-cards.md](legacy-cards.md#finding-your-chip-prefix-manually)).
+
+## An app is down after a reboot: `no such file or directory`
+
+`sudo docker inspect <container> --format '{{.State.Error}}'` names a file under `/usr`, often
+one of NVIDIA's. The container started while a boot script was merging a sysext, which takes the
+files of all merged sysexts away for a moment. Start it again from the Apps UI or with
+`sudo docker start <container>`.
+
+Current releases make Docker wait for the boot scripts, for at most 60 seconds. Every installed
+sysext from this org does this for all of them, so one up-to-date sysext is enough, as long as
+its boot script runs before Docker starts. To see whether Docker waited on this boot:
+
+```bash
+systemctl show docker.service -p ExecStartPre   # names ix-preinit.service
+```

@@ -208,6 +208,13 @@ All notable changes to `nvidia-driver-support` are documented here.
 
 ### Fixed
 
+- **Docker waits for the boot scripts, for at most 60 seconds**
+  (truenas-community-sysexts/.github#26). TrueNAS starts Docker while PREINIT
+  scripts still run. Merging a sysext at boot takes the files of all merged
+  sysexts away for a moment, and a container that starts just then can fail
+  ("no such file or directory") and stay down. The PREINIT script now makes
+  `docker.service` wait until all PREINIT scripts are done. After 60 seconds
+  Docker starts regardless, so a stuck script cannot keep apps down.
 - **`recover-stock-nvidia.sh` stops when `unsquashfs` is missing.** Without it the stock-backup
   check read every backup as `stale:none found`. The installer and uninstaller already checked;
   recovery now does too, with the installer's message.
