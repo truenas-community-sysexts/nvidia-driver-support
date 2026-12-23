@@ -88,19 +88,45 @@ stock_backup_problem() {
     esac
 }
 
+# Directory of the registered nvidia-preinit-driver.sh: the persist dir of
+# the current install. Empty when none is registered. A verbatim copy lives
+# in install-nvidia-driver.sh; test-stock-backup-guards.sh checks they match.
+registered_persist_dir() {
+    command -v midclt >/dev/null 2>&1 || return 0
+    midclt call initshutdownscript.query 2>/dev/null | python3 -c "
+import sys, json, os
+try:
+    for s in json.load(sys.stdin):
+        cmd = (s.get('command') or '').split()
+        if cmd and cmd[0].endswith('/nvidia-preinit-driver.sh'):
+            print(os.path.dirname(cmd[0])); break
+except Exception:
+    pass" 2>/dev/null || true
+}
+
 # ── State detection ──
-PERSIST_DIR=""
+# The registered PREINIT's directory is the current install. Without one,
+# the first pool whose config dir holds a driver, else the first config dir.
+PERSIST_DIR="$(registered_persist_dir)"
+[ -d "$PERSIST_DIR" ] || PERSIST_DIR=""
+if [ -z "$PERSIST_DIR" ]; then
+    for d in /mnt/*/.config/nvidia-gpu; do
+        [ -d "$d" ] || continue
+        [ -n "$PERSIST_DIR" ] || PERSIST_DIR="$d"
+        if [ -f "$d/nvidia.raw" ] || [ -x "$d/nvidia-preinit-driver.sh" ]; then
+            PERSIST_DIR="$d"
+            break
+        fi
+    done
+fi
 ORIGINAL=""
 HAS_DRIVER=false
-for d in /mnt/*/.config/nvidia-gpu; do
-    [ -d "$d" ] || continue
-    PERSIST_DIR="$d"
-    [ -f "$d/nvidia-original.raw" ] && ORIGINAL="$d/nvidia-original.raw"
-    if [ -f "$d/nvidia.raw" ] || [ -x "$d/nvidia-preinit-driver.sh" ]; then
+if [ -n "$PERSIST_DIR" ]; then
+    [ -f "$PERSIST_DIR/nvidia-original.raw" ] && ORIGINAL="$PERSIST_DIR/nvidia-original.raw"
+    if [ -f "$PERSIST_DIR/nvidia.raw" ] || [ -x "$PERSIST_DIR/nvidia-preinit-driver.sh" ]; then
         HAS_DRIVER=true
     fi
-    break
-done
+fi
 
 echo "=== Uninstall plan ==="
 echo "  Persist dir:             ${PERSIST_DIR:-<none found>}"
@@ -115,7 +141,7 @@ fi
 
 if [ -z "$ORIGINAL" ] && ! $SKIP_BACKUP_CHECK; then
     cat >&2 <<EOF
-ERROR: nvidia-original.raw backup not found in /mnt/*/.config/nvidia-gpu/.
+ERROR: nvidia-original.raw backup not found in ${PERSIST_DIR}.
        Refusing to revert the driver without a stock copy on hand.
        Run scripts/recover-stock-nvidia.sh first (downloads + extracts
        stock nvidia.raw from the official TrueNAS .update). Or pass
@@ -231,6 +257,10 @@ if ! $KEEP_PERSIST && [ -n "$PERSIST_DIR" ]; then
     fi
     echo "  (nvidia-original.raw kept — pass --keep-persist to retain everything)"
 fi
+for d in /mnt/*/.config/nvidia-gpu; do
+    [ "$d" != "$PERSIST_DIR" ] && [ -f "$d/nvidia.raw" ] \
+        && echo "NOTE: $d/nvidia.raw is left from an install on another pool; not touched"
+done
 
 echo ""
 echo "=== Verification ==="

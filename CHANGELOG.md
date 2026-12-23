@@ -274,3 +274,12 @@ All notable changes to `nvidia-driver-support` are documented here.
   kernel module was already loaded, so the GPU needed a second reboot anyway. PREINIT now leaves
   the stock driver running for that boot and replaces the image on disk without unmerging
   anything; the next reboot switches to the custom driver. `--check` warns "Reboot pending".
+- **An install on one pool no longer gets undone by an older one on another.** PREINIT took
+  the first `/mnt/*/.config/nvidia-gpu/nvidia.raw` it found, so after a reinstall to pool B,
+  pool A's older `nvidia.raw` was restored over it after every TrueNAS update. PREINIT now
+  restores the `nvidia.raw` in its own directory (the persist dir the installer registered it
+  from) and logs any other pool's copy as ignored; the `/mnt` glob is used only when the script
+  runs from outside a persist dir. `--check` checks the registered install without prompting
+  and warns about leftover copies on other pools. The uninstaller uses the registered install
+  instead of the first config directory, which could be one with no driver in it, and notes
+  leftover copies it did not touch.

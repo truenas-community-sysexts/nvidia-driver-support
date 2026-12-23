@@ -180,10 +180,9 @@ if [ -z "$UPDATE_FILE" ]; then
 fi
 
 # --- Resolve persistent storage location ---
-# resolve_persist_dir is duplicated verbatim across install-nvidia-driver.sh,
-# uninstall-nvidia-driver.sh, and recover-stock-nvidia.sh. Inline (rather than
-# sourced from a sibling file) so each script remains a self-contained
-# curl|bash artifact. Keep these copies in sync when changing the function.
+# install-nvidia-driver.sh carries the same resolve_persist_dir (formatted
+# differently; nothing checks that they match). Inline rather than sourced so
+# each script stays a self-contained curl|bash artifact. Change both together.
 resolve_persist_dir() {
     PERSIST_DIR=""
     local d p

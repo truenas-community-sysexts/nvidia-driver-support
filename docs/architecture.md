@@ -84,6 +84,11 @@ After an update that kept the kernel, the stock driver runs for one more boot.
 In its own mount namespace it takes the sysext overlay off `/usr` and replaces `nvidia.raw` on
 the ZFS dataset below, so nothing changes for the running system. The next boot merges it.
 
+The installer registers the script from the persist dir it installed to, and PREINIT restores
+the `nvidia.raw` in its own directory. A `nvidia.raw` left on another pool by an earlier install
+is never restored; PREINIT logs it as ignored and `--check` warns about it. The uninstaller
+and `--check` find the install the same way, through the registered PREINIT entry.
+
 This is the **only** PREINIT this repo registers. If you also run `nvidia-mig-support`
 (default mode), it registers its own independent MIG-service PREINIT; order doesn't matter.
 
