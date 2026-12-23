@@ -233,7 +233,7 @@ jobs:
                   `nvidia-smi --query-gpu=name,driver_version --format=csv,noheader   # card + current driver (errors if the running driver lacks support for the card)`,
                   `ls -l /mnt/*/.config/nvidia-gpu/nvidia-original.raw               # stock backup must exist`,
                   "```",
-                  `If that \`ls\` fails, create the backup (downloads about 2 GB):`,
+                  `If that \`ls\` fails, create the backup. It copies the stock driver from the running boot environment's pristine snapshot, or downloads about 2 GB when there is none:`,
                   "```bash",
                   `curl -fsSL ${base}/recover-stock-nvidia.sh | sudo bash`,
                   "```",

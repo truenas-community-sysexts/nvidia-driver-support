@@ -983,7 +983,7 @@ do_check() {
             record_pass "Stock backup ${PERSIST_DIR}/nvidia-original.raw present (kernel $(uname -r))"
         else
             record_warn "Stock backup ${PERSIST_DIR}/nvidia-original.raw is stale (kernel modules for: ${backup_problem#stale:}; running: $(uname -r))" \
-                "refresh the stale stock backup (downloads about 2 GB): curl -fsSL ${RAW_BASE}/scripts/recover-stock-nvidia.sh | sudo bash"
+                "refresh the stale stock backup (usually from this boot environment's pristine snapshot, with no download): curl -fsSL ${RAW_BASE}/scripts/recover-stock-nvidia.sh | sudo bash"
         fi
     elif [ -n "${PERSIST_DIR:-}" ]; then
         record_warn "No stock backup ${PERSIST_DIR}/nvidia-original.raw" \
@@ -1253,8 +1253,9 @@ if ! $SKIP_BACKUP_CHECK; then
         cat >&2 <<EOF
 ERROR: ${PERSIST_DIR}/nvidia-original.raw not found.
        Refusing to swap nvidia.raw without a stock backup on hand.
-       Run scripts/recover-stock-nvidia.sh first (downloads + extracts
-       stock nvidia.raw from the official TrueNAS .update). Or pass
+       Run scripts/recover-stock-nvidia.sh first. It copies the stock
+       nvidia.raw from this boot environment's pristine snapshot, with no
+       download, and falls back to the official TrueNAS .update. Or pass
        --skip-backup-check if you accept the risk.
 EOF
         exit 1
@@ -1275,8 +1276,9 @@ ERROR: ${PERSIST_DIR}/nvidia-original.raw is stale.
        This system runs kernel:   $(uname -r)
        It holds the stock driver of the TrueNAS version it was made on, so
        it cannot restore stock on this one. Refusing to swap nvidia.raw
-       without a usable stock backup. Refresh it first (downloads about
-       2 GB and overwrites the stale backup):
+       without a usable stock backup. Refresh it first (it usually copies
+       the stock driver from this boot environment's pristine snapshot,
+       with no download, and overwrites the stale backup):
          curl -fsSL ${RAW_BASE}/scripts/recover-stock-nvidia.sh | sudo bash
        Or pass --skip-backup-check if you accept the risk.
 EOF

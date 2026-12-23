@@ -267,6 +267,101 @@ prepare_download_resume "$W/truenas.update" "$URL_NEW" >/dev/null
 expect "partial with no recorded URL (from before the record existed) is discarded" \
     "absent|${URL_NEW}" "$([ -e "$W/truenas.update" ] && echo present || echo absent)|$(cat "$W/truenas.update.url")"
 
+# ── recover-stock-nvidia.sh: sources that need no download ──
+for fn in usr_dataset pristine_snapshot unmount_pristine stock_from_pristine cached_update; do
+    eval "$(fn_src "$S/recover-stock-nvidia.sh" "$fn")"
+done
+
+# Boot environments: 25.10.9 has its own @pristine; "clone" was cloned from
+# it and has none; "orphan" has neither a snapshot nor an origin.
+zfs() {
+    local last="${!#}"
+    case "$1" in
+        list) case "$last" in boot-pool/ROOT/25.10.9/usr@pristine) return 0 ;; *) return 1 ;; esac ;;
+        get) case "$last" in
+                 boot-pool/ROOT/clone/usr) echo "boot-pool/ROOT/25.10.9/usr@2026-12-01" ;;
+                 *) echo "-" ;;
+             esac ;;
+    esac
+}
+USR_DS=""
+usr_dataset() { printf '%s\n' "$USR_DS"; }
+
+USR_DS="boot-pool/ROOT/25.10.9/usr"
+expect "a boot environment's own pristine snapshot is used" \
+    "boot-pool/ROOT/25.10.9/usr@pristine" "$(pristine_snapshot)"
+USR_DS="boot-pool/ROOT/clone/usr"
+expect "a cloned boot environment uses the pristine snapshot of its origin" \
+    "boot-pool/ROOT/25.10.9/usr@pristine" "$(pristine_snapshot)"
+USR_DS="boot-pool/ROOT/orphan/usr"
+expect "no pristine snapshot and no origin: no snapshot" \
+    "fail" "$(pristine_snapshot || echo fail)"
+USR_DS=""
+expect "no zfs dataset at /usr: no snapshot" \
+    "fail" "$(pristine_snapshot || echo fail)"
+
+# The snapshot's content stands in for the mount: its root is the usr dataset.
+PRISTINE_RAW="$TMP/fresh.raw"
+MOUNT_ARGS=""
+mount() {   # mount -t zfs -o ro SNAP DIR
+    MOUNT_ARGS="$1 $2 $3 $4 $5"
+    [ -n "$PRISTINE_RAW" ] || return 1
+    mkdir -p "$6/share/truenas/sysext-extensions"
+    cp "$PRISTINE_RAW" "$6/share/truenas/sysext-extensions/nvidia.raw"
+}
+umount() { rm -rf "${1:?}/share"; }
+
+USR_DS="boot-pool/ROOT/25.10.9/usr"
+STOCK="" SOURCE=""
+stock_from_pristine >/dev/null
+expect "the pristine snapshot gives the stock nvidia.raw and names its source" \
+    "${PRISTINE_MNT}/share/truenas/sysext-extensions/nvidia.raw|boot-pool/ROOT/25.10.9/usr@pristine|" \
+    "${STOCK}|${SOURCE}|$(stock_backup_problem "$STOCK")"
+expect "the snapshot is mounted read-only" \
+    "-t zfs -o ro boot-pool/ROOT/25.10.9/usr@pristine" "$MOUNT_ARGS"
+MNT="$PRISTINE_MNT"
+unmount_pristine
+expect "the snapshot mount is removed afterwards" \
+    "gone|" "$([ -e "$MNT" ] && echo present || echo gone)|${PRISTINE_MNT}"
+
+PRISTINE_RAW=""
+STOCK="" SOURCE=""
+stock_from_pristine >/dev/null || true
+expect "a snapshot that cannot be mounted is skipped and leaves nothing behind" \
+    "||" "${STOCK}|${SOURCE}|${PRISTINE_MNT}"
+USR_DS=""
+expect "no snapshot: the next source is tried" \
+    "fail" "$(stock_from_pristine >/dev/null || echo fail)"
+
+# A cached .update counts only while it matches its recorded checksum.
+# try_cache reports the result and the UPDATE_FILE cached_update left, from
+# the same shell that ran it.
+try_cache() {
+    UPDATE_FILE=""
+    if cached_update >/dev/null; then echo "ok|${UPDATE_FILE}"; else echo "fail|${UPDATE_FILE}"; fi
+}
+PERSIST="$TMP/persist"
+VERSION="27.0.1"
+CACHED="${PERSIST}/cache/truenas-${VERSION}.update"
+mkdir -p "${PERSIST}/cache"
+echo "update bytes" > "$CACHED"
+expect "a cached .update with no recorded checksum is not used" "fail|" "$(try_cache)"
+printf '%s  %s\n' "$(sha256sum "$CACHED" | awk '{print $1}')" "$(basename "$CACHED")" > "${CACHED}.sha256"
+expect "a cached .update that matches its checksum is used" "ok|${CACHED}" "$(try_cache)"
+echo "corrupted" > "$CACHED"
+expect "a cached .update that no longer matches its checksum is not used" "fail|" "$(try_cache)"
+VERSION="27.0.0"
+expect "another version's cached .update is not used" "fail|" "$(try_cache)"
+
+# A run that stops between the copy and the mv leaves no temporary backup.
+eval "$(fn_src "$S/recover-stock-nvidia.sh" restore_state)"
+PRISTINE_MNT=""
+BACKUP_TMP="${PERSIST}/nvidia-original.raw.tmp"
+echo "partial copy" > "$BACKUP_TMP"
+USR_WAS_WRITABLE=0 DOCKER_NVIDIA_DISABLED=0 restore_state
+expect "the exit trap removes a partial nvidia-original.raw.tmp" \
+    "absent|" "$([ -e "${PERSIST}/nvidia-original.raw.tmp" ] && echo present || echo absent)|${BACKUP_TMP}"
+
 echo ""
 if [ "$FAILS" -gt 0 ]; then
     echo "${FAILS} case(s) failed"
