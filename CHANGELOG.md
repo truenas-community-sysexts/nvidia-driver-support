@@ -149,6 +149,16 @@ All notable changes to `nvidia-driver-support` are documented here.
   submodules, or `/mnt/<pool>/.config/nvidia-gpu/third_party/`). CI's `legacy-470` smoke
   build now checks out without submodules, so it takes the same download path, and lint
   fails if the pin and the submodule commit differ.
+- **The stock backup normally needs no download.** `recover-stock-nvidia.sh` now takes the
+  stock `nvidia.raw` from the first of: the running boot environment's `usr@pristine` snapshot
+  (taken by TrueNAS right after an install or update, following the origin of a cloned boot
+  environment), a `truenas-<version>.update` an on-host build left in `<persist>/cache` if it
+  still matches its recorded `.sha256`, and the official `.update` download (about 2 GB).
+  `--download` forces the download. The new backup is written to `nvidia-original.raw.tmp`,
+  checked against the source's SHA256 and the running kernel, then moved into place, so a
+  failed copy never replaces a usable backup; a run that stops first removes the temporary
+  file. The installer's and uninstaller's refusal
+  messages and the `--check` hint say so.
 
 ### Added
 

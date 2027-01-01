@@ -1,16 +1,23 @@
 #!/usr/bin/env bash
-# Recover the stock TrueNAS nvidia.raw from the official .update archive
-# when no backup is available locally. Run as root on TrueNAS.
+# Recover the stock TrueNAS nvidia.raw of the running TrueNAS version and
+# stage it as nvidia-original.raw, or restore it in place. Run as root on
+# TrueNAS.
 #
-# Pulls the .update file (~1.8 GB) into a working dir on a ZFS pool (not
-# tmpfs), peels the two-level squashfs to extract
+# Takes the first source that works:
+#   1. the running boot environment's usr@pristine snapshot, which TrueNAS
+#      takes right after an install or update (no download);
+#   2. truenas-<version>.update in <persist>/cache, left there by an on-host
+#      build, if it still matches its recorded .sha256;
+#   3. the official .update (~2 GB), downloaded into a working dir on the
+#      pool (not tmpfs).
+# From a .update it peels the two-level squashfs to extract
 #   /usr/share/truenas/sysext-extensions/nvidia.raw
-# and either stages it as a backup or restores it in place.
 #
 # Usage:
-#   sudo ./recover-stock-nvidia.sh                  # download + extract, stage as nvidia-original.raw
+#   sudo ./recover-stock-nvidia.sh                  # stage as nvidia-original.raw
 #   sudo ./recover-stock-nvidia.sh --install        # also install over the current nvidia.raw
-#   sudo ./recover-stock-nvidia.sh --version=25.10.3.1
+#   sudo ./recover-stock-nvidia.sh --download       # skip sources 1 and 2
+#   sudo ./recover-stock-nvidia.sh --version=25.10.3.1   # another version's .update (skips 1)
 #   sudo ./recover-stock-nvidia.sh --update-file=/path/to/preloaded.update
 #   sudo ./recover-stock-nvidia.sh --keep-workdir   # leave the ~2 GB download in place
 #   sudo ./recover-stock-nvidia.sh --pool=fast      # explicit pool (auto-detects + prompts otherwise)
@@ -21,6 +28,7 @@ set -euo pipefail
 VERSION=""
 UPDATE_FILE=""
 DO_INSTALL=false
+FORCE_DOWNLOAD=false
 KEEP_WORKDIR=false
 POOL_NAME=""
 PERSIST_PATH=""
@@ -30,10 +38,11 @@ for arg in "$@"; do
         --version=*) VERSION="${arg#*=}" ;;
         --update-file=*) UPDATE_FILE="${arg#*=}" ;;
         --install) DO_INSTALL=true ;;
+        --download) FORCE_DOWNLOAD=true ;;
         --keep-workdir) KEEP_WORKDIR=true ;;
         --pool=*) POOL_NAME="${arg#*=}" ;;
         --persist-path=*) PERSIST_PATH="${arg#*=}" ;;
-        -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown arg: $arg" >&2; exit 2 ;;
     esac
 done
@@ -51,6 +60,15 @@ command -v unsquashfs >/dev/null 2>&1 || { echo "ERROR: unsquashfs not found (sq
 USR_WAS_WRITABLE=0
 USR_DATASET=""
 DOCKER_NVIDIA_DISABLED=0
+PRISTINE_MNT=""
+BACKUP_TMP=""
+
+unmount_pristine() {
+    [ -n "$PRISTINE_MNT" ] || return 0
+    umount "$PRISTINE_MNT" 2>/dev/null || true
+    rmdir "$PRISTINE_MNT" 2>/dev/null || true
+    PRISTINE_MNT=""
+}
 
 restore_state() {
     if [ "$USR_WAS_WRITABLE" = "1" ] && [ -n "$USR_DATASET" ]; then
@@ -60,6 +78,11 @@ restore_state() {
     if [ "$DOCKER_NVIDIA_DISABLED" = "1" ]; then
         midclt call -j docker.update '{"nvidia": true}' >/dev/null 2>&1 || true
         DOCKER_NVIDIA_DISABLED=0
+    fi
+    unmount_pristine
+    if [ -n "$BACKUP_TMP" ]; then
+        rm -f "$BACKUP_TMP"
+        BACKUP_TMP=""
     fi
 }
 trap restore_state EXIT INT TERM
@@ -121,7 +144,77 @@ prepare_download_resume() {
     printf '%s\n' "$url" > "${file}.url"
 }
 
-[ -n "$VERSION" ] || VERSION=$(cat /etc/version 2>/dev/null | tr -d '[:space:]')
+# Dataset of the zfs filesystem mounted at /usr, the running boot
+# environment's usr. Read from the mount table: `zfs list /usr` fails while a
+# sysext is merged over /usr, and other boot environments' usr datasets have
+# the same mountpoint property.
+usr_dataset() {
+    awk '$2 == "/usr" && $3 == "zfs" {print $1; exit}' /proc/self/mounts
+}
+
+# The @pristine snapshot TrueNAS takes of a boot environment's usr dataset
+# right after an install or update, before anything can change it. A cloned
+# boot environment has none of its own, so follow its origin back.
+pristine_snapshot() {
+    local ds origin hops=0
+    ds="$(usr_dataset)"
+    while [ -n "$ds" ] && [ "$hops" -lt 8 ]; do
+        if zfs list -H -t snapshot -o name "${ds}@pristine" >/dev/null 2>&1; then
+            printf '%s@pristine\n' "$ds"
+            return 0
+        fi
+        origin="$(zfs get -H -o value origin "$ds" 2>/dev/null)" || return 1
+        case "$origin" in ''|-) return 1 ;; esac
+        ds="${origin%@*}"
+        hops=$((hops + 1))
+    done
+    return 1
+}
+
+# Source 1: mount the pristine snapshot read-only and point STOCK at its
+# nvidia.raw. It stays mounted until exit, for --install.
+stock_from_pristine() {
+    local snap
+    snap="$(pristine_snapshot)" || { echo "No usr@pristine snapshot found for the running boot environment."; return 1; }
+    PRISTINE_MNT="$(mktemp -d /tmp/nvidia-pristine.XXXXXX)"
+    if ! mount -t zfs -o ro "$snap" "$PRISTINE_MNT"; then
+        echo "Could not mount ${snap}."
+        rmdir "$PRISTINE_MNT" 2>/dev/null || true
+        PRISTINE_MNT=""
+        return 1
+    fi
+    if [ ! -f "${PRISTINE_MNT}/share/truenas/sysext-extensions/nvidia.raw" ]; then
+        echo "${snap} has no share/truenas/sysext-extensions/nvidia.raw."
+        unmount_pristine
+        return 1
+    fi
+    STOCK="${PRISTINE_MNT}/share/truenas/sysext-extensions/nvidia.raw"
+    SOURCE="$snap"
+    echo "Using ${snap}: no download needed."
+}
+
+# Source 2: the .update an on-host build cached for this version, if it still
+# matches the checksum recorded when it was downloaded.
+cached_update() {
+    local file="${PERSIST}/cache/truenas-${VERSION}.update" expected actual
+    [ -f "$file" ] || return 1
+    if [ ! -f "${file}.sha256" ]; then
+        echo "Not using ${file}: it has no recorded .sha256 to check it against."
+        return 1
+    fi
+    expected="$(awk '{print $1; exit}' "${file}.sha256")"
+    echo "Checking ${file} against its recorded SHA256..."
+    actual="$(sha256sum "$file" | awk '{print $1}')"
+    if [ "$actual" != "$expected" ]; then
+        echo "Not using ${file}: it does not match its recorded SHA256."
+        return 1
+    fi
+    UPDATE_FILE="$file"
+    echo "Using cached ${file}: no download needed."
+}
+
+RUNNING_VERSION=$(cat /etc/version 2>/dev/null | tr -d '[:space:]' || true)
+[ -n "$VERSION" ] || VERSION="$RUNNING_VERSION"
 [ -n "$VERSION" ] || { echo "ERROR: cannot determine TrueNAS version, pass --version=X.Y.Z" >&2; exit 1; }
 
 # BEGIN update-url (a verbatim copy lives in build-nvidia-sysext.sh;
@@ -170,13 +263,10 @@ case "$VERSION" in
     25.*) CODENAME="Goldeye" ;;
     *)    CODENAME="" ;;
 esac
-# Fail before any download when there is no file to use and no known place
-# to fetch one from.
+# No known download location only matters if it comes to a download.
+URL=""
 if [ -z "$UPDATE_FILE" ]; then
-    URL="$(build_update_url "$VERSION" "$CODENAME")" || {
-        echo "ERROR: no known download location for the TrueNAS ${VERSION} .update; pass --update-file=PATH" >&2
-        exit 1
-    }
+    URL="$(build_update_url "$VERSION" "$CODENAME")" || URL=""
 fi
 
 # --- Resolve persistent storage location ---
@@ -286,65 +376,83 @@ echo ""
 
 mkdir -p "$WORK" "$PERSIST"
 
-# --- 1. Get the .update file ---
-if [ -n "$UPDATE_FILE" ]; then
-    [ -f "$UPDATE_FILE" ] || { echo "ERROR: $UPDATE_FILE not found" >&2; exit 1; }
-    echo "Using preloaded update file: $UPDATE_FILE"
-else
-    UPDATE_FILE="${WORK}/truenas.update"
-    # Checksum sidecar next to the .update (any ?download=1 query goes after
-    # the .sha256 suffix), fetched before the ~2 GB download so a problem
-    # fails fast. As in build-nvidia-sysext.sh, only a definitive 404 (no
-    # sidecar published) downgrades to a warning.
-    SHA_URL="${URL%%\?*}.sha256"
-    case "$URL" in *\?*) SHA_URL="${SHA_URL}?${URL#*\?}" ;; esac
-    SHA_STATUS="$(curl -sL -o /dev/null --retry 3 --max-time 30 -w '%{http_code}' "$SHA_URL" || true)"
-    EXPECTED_SHA=""
-    if [ "$SHA_STATUS" = "404" ]; then
-        echo "WARN: no .sha256 published at ${SHA_URL}; the download will not be verified" >&2
-    else
-        EXPECTED_SHA="$(fetch_expected_sha "$SHA_URL")" \
-            || { echo "ERROR: failed to fetch the .update checksum: ${SHA_URL} (HTTP ${SHA_STATUS})" >&2; exit 1; }
-    fi
-    prepare_download_resume "$UPDATE_FILE" "$URL"
-    if [ -s "$UPDATE_FILE" ]; then
-        echo "Resuming/using existing download at ${UPDATE_FILE}"
-    fi
-    echo "Downloading ${URL}"
-    curl -fL --retry 3 --continue-at - -o "$UPDATE_FILE" "$URL"
-    if [ -n "$EXPECTED_SHA" ]; then
-        ACTUAL_SHA="$(sha256sum "$UPDATE_FILE" | awk '{print $1}')"
-        if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
-            rm -f "$UPDATE_FILE" "${UPDATE_FILE}.url"
-            echo "ERROR: ${UPDATE_FILE} failed SHA256 verification (expected ${EXPECTED_SHA}, got ${ACTUAL_SHA})." >&2
-            echo "       Discarded it; re-run to download it again." >&2
-            exit 1
-        fi
-        echo "SHA256 verified against ${SHA_URL}"
+# --- 1. Find a source that needs no download ---
+# Only for the running version: the pristine snapshot holds that one, and
+# --version, --update-file and --download each ask for something else.
+STOCK=""
+SOURCE=""
+if [ -z "$UPDATE_FILE" ] && ! $FORCE_DOWNLOAD; then
+    if [ "$VERSION" != "$RUNNING_VERSION" ] || ! stock_from_pristine; then
+        cached_update || true
     fi
 fi
-ls -lh "$UPDATE_FILE"
 
-# --- 2. Peel outer squashfs to get rootfs.squashfs ---
-OUTER_DIR="${WORK}/outer"
-rm -rf "$OUTER_DIR"
-echo ""
-echo "Extracting rootfs.squashfs from .update..."
-unsquashfs -f -d "$OUTER_DIR" "$UPDATE_FILE" rootfs.squashfs
+if [ -z "$STOCK" ]; then
+    # --- 2. Get the .update file ---
+    if [ -n "$UPDATE_FILE" ]; then
+        [ -f "$UPDATE_FILE" ] || { echo "ERROR: $UPDATE_FILE not found" >&2; exit 1; }
+        echo "Using update file: $UPDATE_FILE"
+    else
+        [ -n "$URL" ] || {
+            echo "ERROR: no known download location for the TrueNAS ${VERSION} .update; pass --update-file=PATH" >&2
+            exit 1
+        }
+        UPDATE_FILE="${WORK}/truenas.update"
+        # Checksum sidecar next to the .update (any ?download=1 query goes after
+        # the .sha256 suffix), fetched before the ~2 GB download so a problem
+        # fails fast. As in build-nvidia-sysext.sh, only a definitive 404 (no
+        # sidecar published) downgrades to a warning.
+        SHA_URL="${URL%%\?*}.sha256"
+        case "$URL" in *\?*) SHA_URL="${SHA_URL}?${URL#*\?}" ;; esac
+        SHA_STATUS="$(curl -sL -o /dev/null --retry 3 --max-time 30 -w '%{http_code}' "$SHA_URL" || true)"
+        EXPECTED_SHA=""
+        if [ "$SHA_STATUS" = "404" ]; then
+            echo "WARN: no .sha256 published at ${SHA_URL}; the download will not be verified" >&2
+        else
+            EXPECTED_SHA="$(fetch_expected_sha "$SHA_URL")" \
+                || { echo "ERROR: failed to fetch the .update checksum: ${SHA_URL} (HTTP ${SHA_STATUS})" >&2; exit 1; }
+        fi
+        prepare_download_resume "$UPDATE_FILE" "$URL"
+        if [ -s "$UPDATE_FILE" ]; then
+            echo "Resuming/using existing download at ${UPDATE_FILE}"
+        fi
+        echo "Downloading ${URL}"
+        curl -fL --retry 3 --continue-at - -o "$UPDATE_FILE" "$URL"
+        if [ -n "$EXPECTED_SHA" ]; then
+            ACTUAL_SHA="$(sha256sum "$UPDATE_FILE" | awk '{print $1}')"
+            if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+                rm -f "$UPDATE_FILE" "${UPDATE_FILE}.url"
+                echo "ERROR: ${UPDATE_FILE} failed SHA256 verification (expected ${EXPECTED_SHA}, got ${ACTUAL_SHA})." >&2
+                echo "       Discarded it; re-run to download it again." >&2
+                exit 1
+            fi
+            echo "SHA256 verified against ${SHA_URL}"
+        fi
+    fi
+    ls -lh "$UPDATE_FILE"
 
-INNER="${OUTER_DIR}/rootfs.squashfs"
-[ -f "$INNER" ] || { echo "ERROR: rootfs.squashfs not found inside .update" >&2; exit 1; }
-ls -lh "$INNER"
+    # --- 3. Peel outer squashfs to get rootfs.squashfs ---
+    OUTER_DIR="${WORK}/outer"
+    rm -rf "$OUTER_DIR"
+    echo ""
+    echo "Extracting rootfs.squashfs from .update..."
+    unsquashfs -f -d "$OUTER_DIR" "$UPDATE_FILE" rootfs.squashfs
 
-# --- 3. Peel inner squashfs to get the stock nvidia.raw ---
-INNER_DIR="${WORK}/rootfs"
-rm -rf "$INNER_DIR"
-echo ""
-echo "Extracting usr/share/truenas/sysext-extensions/nvidia.raw from rootfs.squashfs..."
-unsquashfs -f -d "$INNER_DIR" "$INNER" usr/share/truenas/sysext-extensions/nvidia.raw
+    INNER="${OUTER_DIR}/rootfs.squashfs"
+    [ -f "$INNER" ] || { echo "ERROR: rootfs.squashfs not found inside .update" >&2; exit 1; }
+    ls -lh "$INNER"
 
-STOCK="${INNER_DIR}/usr/share/truenas/sysext-extensions/nvidia.raw"
-[ -f "$STOCK" ] || { echo "ERROR: stock nvidia.raw not found inside rootfs.squashfs" >&2; exit 1; }
+    # --- 4. Peel inner squashfs to get the stock nvidia.raw ---
+    INNER_DIR="${WORK}/rootfs"
+    rm -rf "$INNER_DIR"
+    echo ""
+    echo "Extracting usr/share/truenas/sysext-extensions/nvidia.raw from rootfs.squashfs..."
+    unsquashfs -f -d "$INNER_DIR" "$INNER" usr/share/truenas/sysext-extensions/nvidia.raw
+
+    STOCK="${INNER_DIR}/usr/share/truenas/sysext-extensions/nvidia.raw"
+    [ -f "$STOCK" ] || { echo "ERROR: stock nvidia.raw not found inside rootfs.squashfs" >&2; exit 1; }
+    SOURCE="$UPDATE_FILE"
+fi
 
 # Never stage or install a stock driver for another kernel (--version or
 # --update-file for a different TrueNAS release): it cannot load here, and
@@ -352,7 +460,7 @@ STOCK="${INNER_DIR}/usr/share/truenas/sysext-extensions/nvidia.raw"
 STOCK_PROBLEM=$(stock_backup_problem "$STOCK")
 if [ -n "$STOCK_PROBLEM" ]; then
     cat >&2 <<EOF
-ERROR: the stock nvidia.raw extracted from ${UPDATE_FILE} is not for this kernel.
+ERROR: the stock nvidia.raw from ${SOURCE} is not for this kernel.
        It has kernel modules for: ${STOCK_PROBLEM#stale:}
        This system runs kernel:   $(uname -r)
        Leaving ${PERSIST}/nvidia-original.raw untouched and installing
@@ -378,18 +486,29 @@ echo "Size:   $STOCK_SIZE bytes"
 # (570.172.08 driver + libs + nvidia-container-toolkit). Warn outside a
 # generous range that catches truncated downloads or wildly different content.
 if [ "$STOCK_SIZE" -lt 100000000 ]; then
-    echo "WARN: extracted nvidia.raw is suspiciously small (${STOCK_SIZE} bytes); verify before installing"
+    echo "WARN: stock nvidia.raw is suspiciously small (${STOCK_SIZE} bytes); verify before installing"
 elif [ "$STOCK_SIZE" -gt 700000000 ]; then
-    echo "WARN: extracted nvidia.raw is unexpectedly large (${STOCK_SIZE} bytes); verify before installing"
+    echo "WARN: stock nvidia.raw is unexpectedly large (${STOCK_SIZE} bytes); verify before installing"
 fi
 
-# --- 4. Stage as nvidia-original.raw for `install-nvidia-driver.sh` ---
+# --- 5. Stage as nvidia-original.raw for `install-nvidia-driver.sh` ---
 #       (and for uninstall-nvidia-driver.sh to restore from later) ---
-cp "$STOCK" "${PERSIST}/nvidia-original.raw"
+# Through a temporary copy, so a failed or short copy never replaces a
+# usable backup. The exit trap removes the copy if the run stops before
+# the mv (full pool, Ctrl-C).
+BACKUP_TMP="${PERSIST}/nvidia-original.raw.tmp"
+cp "$STOCK" "$BACKUP_TMP"
+if [ "$(sha256sum "$BACKUP_TMP" | awk '{print $1}')" != "$STOCK_SHA" ] \
+    || [ -n "$(stock_backup_problem "$BACKUP_TMP")" ]; then
+    echo "ERROR: the copy of ${STOCK} in ${PERSIST} does not match it; ${PERSIST}/nvidia-original.raw left untouched." >&2
+    exit 1
+fi
+mv -f "$BACKUP_TMP" "${PERSIST}/nvidia-original.raw"
+BACKUP_TMP=""
 echo ""
-echo "Staged: ${PERSIST}/nvidia-original.raw"
+echo "Staged: ${PERSIST}/nvidia-original.raw (from ${SOURCE})"
 
-# --- 5. Optionally install over the live nvidia.raw ---
+# --- 6. Optionally install over the live nvidia.raw ---
 if $DO_INSTALL; then
     CURRENT_SHA=$(sha256sum "${SYSEXT_DIR}/nvidia.raw" 2>/dev/null | awk '{print $1}' || echo "")
     if [ "$CURRENT_SHA" = "$STOCK_SHA" ]; then
@@ -444,7 +563,7 @@ if $DO_INSTALL; then
     fi
 fi
 
-# --- 6. Cleanup workdir ---
+# --- 7. Cleanup workdir ---
 if $KEEP_WORKDIR; then
     echo ""
     echo "Workdir preserved at $WORK ($(du -sh "$WORK" | cut -f1))"

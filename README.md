@@ -101,7 +101,7 @@ curl -fsSL .../main/get.sh | sudo bash -s -- --release=v5
 
 - TrueNAS 25.10 or later
 - A working Docker daemon (TrueNAS Apps users already have it; on a headless box with Apps disabled the build starts Docker and restores its prior state on exit)
-- A stock-driver backup for the running TrueNAS version. The install refuses without one, and refuses a stale one made by an older TrueNAS with another kernel. Create it before the first install, and refresh it after a TrueNAS update that changes the kernel:
+- A stock-driver backup for the running TrueNAS version. The install refuses without one, and refuses a stale one made by an older TrueNAS with another kernel. Create it before the first install, and refresh it after a TrueNAS update that changes the kernel. It is copied from the `@pristine` snapshot TrueNAS takes of every boot environment, so there is normally nothing to download:
   ```bash
   curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-driver-support/main/scripts/recover-stock-nvidia.sh | sudo bash
   ```
@@ -129,7 +129,7 @@ An update wipes `/usr`, and with it your custom driver. The PREINIT puts it back
 curl -fsSL .../main/get.sh | sudo bash -s -- --rebuild
 ```
 
-A kernel bump also leaves the stock backup (`nvidia-original.raw`) stale: it holds the stock driver for the old kernel. The installer and the uninstaller refuse a stale backup (`--check` warns about it), so refresh it before that rebuild. Run without flags, it fetches the stock driver of the running TrueNAS version and overwrites the old backup (downloads about 2 GB):
+A kernel bump also leaves the stock backup (`nvidia-original.raw`) stale: it holds the stock driver for the old kernel. The installer and the uninstaller refuse a stale backup (`--check` warns about it), so refresh it before that rebuild. Run without flags, it takes the stock driver of the running TrueNAS version and overwrites the old backup:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-driver-support/main/scripts/recover-stock-nvidia.sh | sudo bash
@@ -143,7 +143,7 @@ curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/nvidia-dr
 | [`install-nvidia-driver.sh`](scripts/install-nvidia-driver.sh) | Picks a driver (card-detect / `--branch` / `--driver` / `--custom-run` / `--run-url`), builds `nvidia.raw` on-host, swaps the stock driver, registers the restore PREINIT. `--list`, `--check`, `--dry-run`. |
 | [`build-nvidia-sysext.sh`](scripts/build-nvidia-sysext.sh) | The driver build itself. Branch-aware installer flags (drops `--kernel-module-type` etc. for pre-515 legacy installers). Runs in CI as a smoke test and inside the on-host container. |
 | [`build-on-host.sh`](scripts/build-on-host.sh) | Wraps the build in `docker run --rm ubuntu:24.04`; caches the TrueNAS `.update` + NVIDIA `.run`. |
-| [`recover-stock-nvidia.sh`](scripts/recover-stock-nvidia.sh) | Extracts stock `nvidia.raw` from the official TrueNAS `.update` → `nvidia-original.raw` (backup before first swap; re-run after a kernel-changing TrueNAS update). |
+| [`recover-stock-nvidia.sh`](scripts/recover-stock-nvidia.sh) | Saves the stock `nvidia.raw` of the running TrueNAS version as `nvidia-original.raw` (backup before first swap; re-run after a kernel-changing TrueNAS update). It takes it from the boot environment's `usr@pristine` snapshot, else from a `.update` an on-host build cached, else from the official `.update` (about 2 GB); `--download` skips straight to the download. |
 | [`uninstall-nvidia-driver.sh`](scripts/uninstall-nvidia-driver.sh) | Reverts to stock, deregisters the PREINIT, cleans build artifacts (keeps `nvidia-original.raw`). |
 | [`nvidia-preinit-driver.sh`](scripts/nvidia-preinit-driver.sh) | Boot-time PREINIT: restores the custom driver after a TrueNAS update + kernel-mismatch detection. |
 
