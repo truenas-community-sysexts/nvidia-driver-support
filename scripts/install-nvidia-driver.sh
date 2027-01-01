@@ -771,6 +771,22 @@ print_catalog() {
     echo "  sudo install-nvidia-driver.sh --custom-run=/path/to/patched.run"
 }
 
+# Directory of the registered nvidia-preinit-driver.sh: the persist dir of
+# the current install. Empty when none is registered. A verbatim copy lives
+# in uninstall-nvidia-driver.sh; test-stock-backup-guards.sh checks they match.
+registered_persist_dir() {
+    command -v midclt >/dev/null 2>&1 || return 0
+    midclt call initshutdownscript.query 2>/dev/null | python3 -c "
+import sys, json, os
+try:
+    for s in json.load(sys.stdin):
+        cmd = (s.get('command') or '').split()
+        if cmd and cmd[0].endswith('/nvidia-preinit-driver.sh'):
+            print(os.path.dirname(cmd[0])); break
+except Exception:
+    pass" 2>/dev/null || true
+}
+
 # ─────────────────────────────────────────────────────────────────────────
 # Persist-dir resolution (verbatim copy — keep in sync with siblings)
 # ─────────────────────────────────────────────────────────────────────────
@@ -976,6 +992,15 @@ do_check() {
     elif [ -n "${PERSIST_DIR:-}" ]; then
         record_fail "Custom-driver backup ${PERSIST_DIR}/nvidia.raw missing" "re-run install"
     fi
+    local d
+    local -a other_raws=()
+    for d in /mnt/*/.config/nvidia-gpu; do
+        [ -f "${d}/nvidia.raw" ] && [ "$d" != "${PERSIST_DIR%/}" ] && other_raws+=("${d}/nvidia.raw")
+    done
+    if [ "${#other_raws[@]}" -gt 0 ]; then
+        record_warn "Custom nvidia.raw on other pools, not used by PREINIT: ${other_raws[*]}" \
+            "delete the ones left over from an earlier install"
+    fi
     if [ -n "${PERSIST_DIR:-}" ] && [ -f "${PERSIST_DIR}/nvidia-original.raw" ]; then
         local backup_problem
         backup_problem=$(stock_backup_problem "${PERSIST_DIR}/nvidia-original.raw")
@@ -1042,7 +1067,11 @@ fi
 command -v unsquashfs >/dev/null 2>&1 || { echo "ERROR: unsquashfs not found (squashfs-tools)" >&2; exit 1; }
 
 if $CHECK_MODE; then
-    resolve_persist_dir 2>/dev/null || PERSIST_DIR=""
+    # Check the install PREINIT runs from, without prompting; the usual
+    # lookup only when nothing is registered or a pool was named.
+    PERSIST_DIR=""
+    [ -n "${PERSIST_PATH}${POOL_NAME}" ] || PERSIST_DIR="$(registered_persist_dir)"
+    [ -n "$PERSIST_DIR" ] || resolve_persist_dir 2>/dev/null || PERSIST_DIR=""
     do_check
     exit $?
 fi
